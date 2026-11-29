@@ -23,7 +23,7 @@ import {
 import { AppPatternGrid } from "./AppPatternGrid";
 import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
-import { exportEncryptedDocument, supportsDocumentExport } from "../src/lib/offline/document-export";
+import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, type BackupFolderStatus } from "../src/lib/offline/document-export";
 import {
   enrollAppLock, removeAppLock, unlockAppLock, probeAppLock, invalidateAppLocks,
   supportsAppLockPlatform, validAppCredential, type AppLockMethod, type AppLockProbe,
@@ -101,6 +101,7 @@ function OfflineRasd() {
   const [importMaster, setImportMaster] = useState("");
   const [importPreview, setImportPreview] = useState<BackupPreview|null>(null);
   const importRevision = useRef(0);
+  const [folderStatus, setFolderStatus] = useState<BackupFolderStatus | "unknown">("unknown");
   const [safetyPresent, setSafetyPresent] = useState(false);
   const [safetyMaster, setSafetyMaster] = useState("");
   const [safetyConfirmation, setSafetyConfirmation] = useState("");
@@ -145,6 +146,10 @@ function OfflineRasd() {
   useEffect(() => {
     let active = true;
     if (stage === "open" && tab === "backup") {
+      setFolderStatus("unknown");
+      if (supportsDocumentExport()) void getBackupFolderStatus()
+        .then(status => { if (active) setFolderStatus(status); })
+        .catch(() => { if (active) setFolderStatus("unknown"); });
       void hasRestoreSafetyCopy().then(present=>{if(active)setSafetyPresent(present);})
         .catch(e=>{if(active)setError(errorText(e));});
     }
@@ -587,6 +592,18 @@ function OfflineRasd() {
         : "أُلغيت عملية الحفظ؛ لم تعتمد نسخة جديدة.");
     });
   }
+  function manageBackupFolder(clear: boolean) {
+    void action(async () => {
+      const session = opened.current, epoch = lockEpoch.current;
+      if (!session) throw new Error("افتح الخزنة أولًا.");
+      if (clear) await clearBackupFolder();
+      else await chooseBackupFolder();
+      const status = await getBackupFolderStatus();
+      if (lockEpoch.current !== epoch || opened.current !== session) return;
+      setFolderStatus(status);
+      if (clear) setInfo("أُلغي إذن مجلد النسخ. لم تُحذف أي نسخة.");
+    });
+  }
   function manageSafetyCopy(retire: boolean) {
     void action(async()=>{
       const snapshot=fileRef.current, session=opened.current, epoch=lockEpoch.current, revision=importRevision.current;
@@ -779,6 +796,15 @@ function OfflineRasd() {
           </>}
           <button className="primary full" disabled={busy||!file} onClick={()=>void action(async()=>{if(!fileRef.current)throw Error("الخزنة مغلقة");await shareEncryptedBackup(fileRef.current);setInfo("تم فتح نافذة المشاركة. تأكد بنفسك من حفظ الملف في المكان المختار.");})}><FileDown size={18}/> تصدير نسخة مشفرة</button>
           <hr/>
+          {supportsDocumentExport() && <>
+            <h3>مجلد النسخ الدورية</h3>
+            <p className="muted">اختيار المجلد يحفظ إذن القراءة والكتابة فقط. النسخ الدوري لم يُفعّل بعد، ويمكن إلغاء الإذن دون حذف الملفات.</p>
+            <p>{folderStatus === "granted" ? "إذن المجلد محفوظ" : folderStatus === "revoked" ? "إذن المجلد غير متاح؛ ألغِه ثم اختر مجلدًا جديدًا" : folderStatus === "none" ? "لم يُحدد مجلد" : "حالة الإذن غير مؤكدة"}</p>
+            {folderStatus === "none"
+              ? <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(false)}>اختيار مجلد النسخ</button>
+              : <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(true)}>إلغاء إذن مجلد النسخ</button>}
+            <hr/>
+          </>}
           <h3>تغيير كلمة المرور الرئيسية</h3>
           <Field label="كلمة المرور الحالية"><input type="password" autoComplete="current-password" value={currentMaster} onChange={e=>setCurrentMaster(e.target.value)}/></Field>
           <Field label="الجديدة (12 حرفًا على الأقل)"><input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></Field>
