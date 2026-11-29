@@ -29,8 +29,15 @@ public final class RasdPeriodicBackupJobService extends JobService {
         cancelled = token;
         Thread thread = new Thread(() -> runBackup(params, token), "rasd-periodic-backup");
         worker = thread;
-        thread.start();
-        return true;
+        try {
+            thread.start();
+            return true;
+        } catch (RuntimeException failure) {
+            worker = null;
+            cancelled = null;
+            active.set(false);
+            return false;
+        }
     }
 
     @Override
