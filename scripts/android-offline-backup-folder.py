@@ -88,12 +88,15 @@ def main():
     # Cancel first: no grant must appear.
     p.wait_for(lambda ns: p.find_text(ns,"Use this folder"),"tree picker")
     p.shell("input","keyevent","4")
+    p.wait_text("اختيار مجلد النسخ")
     restart_unlock()
     central("اختيار مجلد النسخ",True)
     choose_tree()
+    p.wait_text("إذن المجلد محفوظ")
     restart_unlock()
     central("إذن المجلد محفوظ")
     central("إلغاء إذن مجلد النسخ",True)
+    p.wait_text("لم يُحدد مجلد")
     restart_unlock()
     central("لم يُحدد مجلد")
     assert p.shell("cat",SENTINEL).strip()=="rasd-synthetic-folder-sentinel", "Revocation changed existing document"
