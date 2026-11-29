@@ -26,8 +26,10 @@ public final class RasdPeriodicBackupJobService extends JobService {
     public boolean onStartJob(JobParameters params) {
         if (!active.compareAndSet(false, true)) {
             // A prior job is still unwinding after an OS stop; keep one bounded
-            // retry rather than dropping the only remaining scheduled attempt.
-            RasdPeriodicBackupScheduler.scheduleRetry(getApplicationContext(), 60_000L);
+            // retry only while the user's exact folder consent remains valid.
+            Uri tree = savedTree(this);
+            if (isStillAuthorized(this, tree))
+                RasdPeriodicBackupScheduler.scheduleRetry(getApplicationContext(), 60_000L);
             return false;
         }
         AtomicBoolean token = new AtomicBoolean(false);
