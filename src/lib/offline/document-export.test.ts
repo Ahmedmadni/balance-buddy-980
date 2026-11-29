@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createVault, unlockWithPassword } from "./crypto";
-import { documentPayload, validateDocumentResult, validateFolderStatus } from "./document-export";
+import { documentPayload, validateDocumentResult, validateFolderStatus, validateFolderWrite } from "./document-export";
 
 describe("offline document export", () => {
   test("exports only encrypted envelope fields and preserves password unlock", async () => {
@@ -38,4 +38,10 @@ describe("persistent backup folder grant contract", () => {
     for (const value of [null, {}, {status:"cancelled"}, {status:"verified"}, {granted:true}])
       expect(() => validateFolderStatus(value)).toThrow();
   });
+});
+
+test("native folder write must report a bounded positive verified byte count", () => {
+  expect(validateFolderWrite({status:"verified",bytes:123})).toBe(123);
+  for (const result of [null, {status:"cancelled"}, {status:"verified"}, {status:"verified",bytes:0}, {status:"verified",bytes:1.5}, {status:"verified",bytes:33554433}])
+    expect(()=>validateFolderWrite(result)).toThrow();
 });
