@@ -157,7 +157,7 @@ def main():
     jobs = p.shell("dumpsys","jobscheduler")
     assert "RasdPeriodicBackupJobService" in jobs, "Persisted local backup service not registered"
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
-    assert 'name="periodic_consent_tree"' in prefs and 'name="periodic_interval" value="weekly"' in prefs
+    assert 'name="periodic_consent_tree"' in prefs and 'name="periodic_interval">weekly</string>' in prefs
     def scheduled_file(ns):
         names=files()-original-set(outputs)
         if len(names)!=1: return None
