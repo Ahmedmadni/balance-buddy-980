@@ -146,8 +146,8 @@ public class RasdBackupDocumentPlugin extends Plugin {
         // checkpoint observes the cleared consent before continuing its write.
         if (!(Boolean) enabled) {
             try {
-                RasdPeriodicBackupScheduler.cancelAll(getContext());
                 if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
+                // Clear consent first so onStopJob cannot request a retry.
                 RasdPeriodicBackupScheduler.cancelAll(getContext());
                 call.resolve(periodicResult(getContext()));
             } catch (Exception ignored) {
@@ -255,16 +255,19 @@ public class RasdBackupDocumentPlugin extends Plugin {
     @PluginMethod
     public void clearFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
-        RasdPeriodicBackupScheduler.cancelAll(getContext());
-        try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
-            // Disable and cancel before releasing the external grant.
+        try {
+            // Revoke consent before stopping jobs so their onStopJob callback
+            // cannot request a retry. If another export owns the lock, the
+            // folder grant remains and the user can retry this removal.
             if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
             RasdPeriodicBackupScheduler.cancelAll(getContext());
-            releaseTree(savedTree());
-            if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
-            RasdPeriodicBackupScheduler.cancelAll(getContext());
+            try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
+                releaseTree(savedTree());
+                if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
+            }
             folderResult(call, "none");
-        } catch (Exception ignored) { call.reject("لم يكتمل إلغاء إذن المجلد؛ أعد المحاولة."); }
+        } catch (Exception ignored) { call.reject("أُوقفت الموافقة الدورية؛ لم يكتمل إلغاء إذن المجلد، أعد المحاولة."); }
         finally { busy.set(false); }
     }
 
