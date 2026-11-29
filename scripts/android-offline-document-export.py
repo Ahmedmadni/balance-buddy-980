@@ -26,7 +26,33 @@ def main():
         x1,y1,x2,y2 = [int(v) for v in re.findall(r"\d+", view.get("bounds", ""))]
         p.shell("input", "tap", str(x1 + round((x2-x1)*0.1)), str(y2-round((y2-y1)*0.04)))
         time.sleep(.5)
-    p.tap(p.scroll_find("حفظ نسخة مشفرة مباشرة"))
+    # Accessibility can report controls underneath fixed header/footer.
+    # Only tap the exact export button when its entire bounds fit in the
+    # central unobstructed region; otherwise scroll it into that region.
+    for _ in range(12):
+        ns = p.nodes()
+        view = next((n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView"), None)
+        assert view is not None, "No WebView on backup screen"
+        x1,y1,x2,y2 = [int(v) for v in re.findall(r"\d+", view.get("bounds", ""))]
+        h = y2-y1
+        node = next((n for n in ns if p.visible(n) and n.get("class") == "android.widget.Button"
+                     and n.get("text") == "حفظ نسخة مشفرة مباشرة"), None)
+        direction = 1
+        if node is not None:
+            _,top,_,bottom = [int(v) for v in re.findall(r"\d+", node.get("bounds", ""))]
+            if top >= y1 + .16*h and bottom <= y1 + .84*h:
+                p.tap(node)
+                break
+            if top < y1 + .16*h:
+                direction = -1
+        x = (x1+x2)//2
+        low, high = y1+int(.75*h), y1+int(.43*h)
+        if direction < 0:
+            low, high = high, low
+        p.shell("input", "swipe", str(x), str(low), str(x), str(high), "500")
+        time.sleep(.5)
+    else:
+        raise AssertionError("Export button never entered unobstructed backup viewport")
     def roots(ns):
         for label in ("Show roots", "Show navigation drawer", "Open from"):
             node = p.find_text(ns, label)
