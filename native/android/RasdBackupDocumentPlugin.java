@@ -23,9 +23,9 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
-/** Explicit user-selected export; never requests broad storage permissions,
- * or claims remote sync. A separate explicit tree selection can retain a
- * grant for future optional scheduling; selection alone never writes data. */
+/** Explicit encrypted export and optional local periodic scheduling.
+ * Never requests broad storage permissions or claims remote sync; the
+ * user-selected SAF tree is the only destination and selection alone writes nothing. */
 @CapacitorPlugin(name = "RasdBackupDocument")
 public class RasdBackupDocumentPlugin extends Plugin {
     private static final int MAX_BYTES = 32 * 1024 * 1024;
