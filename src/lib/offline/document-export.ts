@@ -93,6 +93,8 @@ export type PeriodicConsent = {
   interval: "daily" | "weekly";
   folderGranted: boolean;
   schedulerActive: boolean;
+  lastAttemptAt: number | null;
+  lastVerifiedAt: number | null;
 };
 
 export function validatePeriodicConsent(value: unknown): PeriodicConsent {
@@ -101,9 +103,15 @@ export function validatePeriodicConsent(value: unknown): PeriodicConsent {
       && "interval" in value && (value.interval === "daily" || value.interval === "weekly")
       && "folderGranted" in value && typeof value.folderGranted === "boolean"
       && "schedulerActive" in value && typeof value.schedulerActive === "boolean"
-      && (!value.enabled || value.folderGranted))
+      && "lastAttemptAt" in value && (value.lastAttemptAt === null ||
+        (typeof value.lastAttemptAt === "number" && Number.isSafeInteger(value.lastAttemptAt) && value.lastAttemptAt >= 0))
+      && "lastVerifiedAt" in value && (value.lastVerifiedAt === null ||
+        (typeof value.lastVerifiedAt === "number" && Number.isSafeInteger(value.lastVerifiedAt) && value.lastVerifiedAt >= 0))
+      && (!value.enabled || value.folderGranted)
+      && (value.lastVerifiedAt === null || value.lastAttemptAt !== null))
     return { enabled: value.enabled, interval: value.interval,
-      folderGranted: value.folderGranted, schedulerActive: value.schedulerActive };
+      folderGranted: value.folderGranted, schedulerActive: value.schedulerActive,
+      lastAttemptAt: value.lastAttemptAt, lastVerifiedAt: value.lastVerifiedAt };
   throw new Error("لم يؤكد Android حالة الموافقة على النسخ الدوري.");
 }
 
@@ -112,8 +120,7 @@ export async function getPeriodicConsent(): Promise<PeriodicConsent> {
   return validatePeriodicConsent(await bridge.periodicStatus());
 }
 
-// Internal bridge only: do not expose a UI activation control until the
-// actual native scheduling service is connected and tested.
+// The local-only Android JobScheduler bridge is explicit opt-in; no browser fallback exists.
 export async function configurePeriodicConsent(enabled: boolean, interval: "daily" | "weekly"): Promise<PeriodicConsent> {
   requireFolderBridge();
   if (typeof enabled !== "boolean" || (interval !== "daily" && interval !== "weekly"))
