@@ -375,8 +375,8 @@ if (!localOnly) {
   // Do not leak the offline-only persisted worker into the hosted/cloud APK,
   // even when developers build both variants in the same working directory.
   manifest = readFileSync(manifestPath, "utf8");
-  manifest = manifest.replace(/^\\s*<service\\b[^>]*android:name="app\\.lovable\\.rasd\\.local\\.RasdPeriodicBackupJobService"[^>]*\\/>\\s*$/m, "");
-  manifest = manifest.replace(/^\\s*<uses-permission\\b[^>]*android:name="android\\.permission\\.RECEIVE_BOOT_COMPLETED"[^>]*\\/>\\s*$/m, "");
+  manifest = manifest.replace(/^\s*<service\b[^>]*android:name="app\.lovable\.rasd\.local\.RasdPeriodicBackupJobService"[^>]*\/>\s*$/m, "");
+  manifest = manifest.replace(/^\s*<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"[^>]*\/>\s*$/m, "");
   writeFileSync(manifestPath, manifest);
   for (const className of ["RasdPeriodicBackupSchedule.java", "RasdPeriodicBackupScheduler.java", "RasdPeriodicBackupJobService.java"]) {
     rmSync("android/app/src/main/java/app/lovable/rasd/local/" + className, { force: true });
