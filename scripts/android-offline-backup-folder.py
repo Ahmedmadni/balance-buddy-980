@@ -129,6 +129,24 @@ def main():
             return name,raw
         name,raw=p.wait_for(saved_file,"new verified encrypted folder copy")
         assert p.WALLET not in raw and p.PASS not in raw
+        # A matching file and re-enabled button do not prove that the
+        # provider readback succeeded: the native call might have rejected.
+        # The action clears the previous banner at its start. Scroll back
+        # toward the top and require the fresh verified-success message.
+        success = "تم حفظ نسخة جديدة في المجلد والتحقق من قراءتها"
+        for _ in range(12):
+            ns = p.nodes()
+            if p.find_text(ns, success) is not None:
+                break
+            view = next((n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView"), None)
+            assert view is not None, "Expected backup WebView after folder export"
+            x1,y1,x2,y2 = bounds(view)
+            x = (x1+x2)//2
+            h = y2-y1
+            p.shell("input","swipe",str(x),str(y1+int(.24*h)),str(x),str(y1+int(.76*h)),"450")
+            time.sleep(.5)
+        p.wait_text(success)
+        assert p.envelope() == saved, "Folder write changed the committed vault"
         outputs[name]=raw
     assert len(outputs)==2 and files()==original|set(outputs)
     central("إلغاء إذن مجلد النسخ",True)
