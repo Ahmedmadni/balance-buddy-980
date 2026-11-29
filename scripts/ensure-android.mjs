@@ -316,6 +316,9 @@ if (localOnly) {
 if (localOnly) {
   // Native schedule policy is packaged only in the isolated APK. It has
   // no worker registration or automatic consent in this preparatory batch.
+  const operationSource = readFileSync("native/android/RasdBackupOperation.java", "utf8");
+  if (!operationSource.startsWith("package " + nativePackage + ";")) throw new Error("Backup operation package mismatch");
+  writeFileSync("android/app/src/main/java/" + javaPackagePath + "/RasdBackupOperation.java", operationSource);
   const policySource = readFileSync("native/android/RasdPeriodicBackupPolicy.java", "utf8");
   if (!policySource.startsWith("package " + nativePackage + ";")) throw new Error("Backup policy package mismatch");
   writeFileSync("android/app/src/main/java/" + javaPackagePath + "/RasdPeriodicBackupPolicy.java", policySource);

@@ -109,8 +109,10 @@ public class RasdBackupDocumentPlugin extends Plugin {
         if (call == null) { busy.set(false); return; }
         Uri tree = null;
         boolean acquired = false;
+        RasdBackupOperation reservation = null;
         try {
             if (result.getResultCode() == Activity.RESULT_CANCELED) { folderResult(call, "cancelled"); return; }
+            reservation = RasdBackupOperation.acquire();
             Intent intent = result.getData();
             tree = intent == null ? null : intent.getData();
             if (result.getResultCode() != Activity.RESULT_OK || tree == null
@@ -131,13 +133,16 @@ public class RasdBackupDocumentPlugin extends Plugin {
                 }
             }
             call.reject("لم يثبت Android إذن القراءة والكتابة الدائم للمجلد.");
-        } finally { busy.set(false); }
+        } finally {
+            if (reservation != null) reservation.close();
+            busy.set(false);
+        }
     }
 
     @PluginMethod
     public void clearFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
-        try {
+        try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
             releaseTree(savedTree());
             if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
             folderResult(call, "none");
@@ -179,7 +184,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
     public void saveToFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
         new Thread(() -> {
-            try {
+            try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
                 int bytes = writeCommittedToFolder(getContext());
                 JSObject response = new JSObject();
                 response.put("status", "verified");
@@ -283,7 +288,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
             call.reject("لم يرجع منتقي الملفات مستندًا صالحًا."); return;
         }
         new Thread(() -> {
-            try {
+            try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
                 byte[] expected = envelope(call);
                 ContentResolver resolver = getContext().getContentResolver();
                 writeAndVerify(resolver, uri, expected);

@@ -51,6 +51,8 @@ jobs:
           trap 'rm -rf "$OUT"' EXIT
           javac -d "$OUT" native/android/RasdPeriodicBackupPolicy.java native/tests/RasdPeriodicBackupPolicyTest.java
           java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupPolicyTest
+          javac -d "$OUT" native/android/RasdBackupOperation.java native/tests/RasdBackupOperationTest.java
+          java -cp "$OUT" app.lovable.rasd.local.RasdBackupOperationTest
       - name: Install locked dependencies with Sharp fallback
         run: bash scripts/ci-install-with-sharp-fallback.sh
       - name: Build isolated local-only Android APK
