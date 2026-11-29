@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Exercise real SAF tree grant on a disposable offline CI emulator."""
+import importlib.util
+import os
+from pathlib import Path
+import re
+import time
+
+spec = importlib.util.spec_from_file_location("persistence", Path(__file__).with_name("android-offline-vault-persistence.py"))
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+FOLDER = "RasdCiBackupFolder9271"
+SENTINEL = "/sdcard/" + FOLDER + "/keep.txt"
+
+def backup_tab():
+    ns = p.nodes()
+    node = p.find_text(ns, "تبويب النسخ")
+    if node is not None:
+        p.tap(node)
+        return
+    view = next(n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView")
+    x1,y1,x2,y2 = bounds(view)
+    p.shell("input","tap",str(x1+round((x2-x1)*.1)),str(y2-round((y2-y1)*.04)))
+    time.sleep(.5)
+
+def bounds(node):
+    return [int(v) for v in re.findall(r"\d+", node.get("bounds", ""))]
+
+def central(label, click=False):
+    for _ in range(18):
+        ns = p.nodes()
+        view = next((n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView"), None)
+        assert view is not None, "Expected backup WebView"
+        x1,y1,x2,y2 = bounds(view)
+        h=y2-y1
+        node=next((n for n in ns if p.visible(n) and n.get("text")==label
+                   and (not click or n.get("class")=="android.widget.Button")),None)
+        reverse=False
+        if node is not None:
+            _,top,_,bottom=bounds(node)
+            if top>=y1+.16*h and bottom<=y1+.84*h:
+                if click: p.tap(node)
+                return
+            reverse=top<y1+.16*h
+        x=(x1+x2)//2
+        a,b=y1+int(.75*h),y1+int(.43*h)
+        if reverse: a,b=b,a
+        p.shell("input","swipe",str(x),str(a),str(x),str(b),"500")
+        time.sleep(.4)
+    raise AssertionError("Cannot locate central control: "+label)
+
+def restart_unlock():
+    p.start()
+    p.wait_text("فتح الخزنة")
+    p.enter(0,p.PASS)
+    p.tap_text("فتح الخزنة")
+    p.wait_text("1,234.56")
+    backup_tab()
+
+def picker_button(ns, label, enabled=True):
+    return next((n for n in ns if p.visible(n) and n.get("class")=="android.widget.Button"
+                 and n.get("text","").casefold()==label.casefold()
+                 and (not enabled or n.get("enabled")=="true")),None)
+
+def choose_tree():
+    # API 35 may open internal storage directly, with a disabled uppercase
+    # USE THIS FOLDER button at its restricted root. Select a child first.
+    def location(ns):
+        item=p.find_text(ns,FOLDER)
+        if item is not None: return item
+        for label in ("Show roots","Show navigation drawer","Open from"):
+            node=p.find_text(ns,label)
+            if node is not None: return node
+        return None
+    item=p.wait_for(location,"SAF tree location")
+    if FOLDER not in item.get("text",""):
+        p.tap(item)
+        model=p.shell("getprop","ro.product.model").strip()
+        def storage(ns):
+            for label in ("Internal shared storage","Internal storage",model):
+                if label:
+                    node=p.find_text(ns,label)
+                    if node is not None: return node
+            return None
+        p.tap(p.wait_for(storage,"internal storage root"))
+        item=p.wait_for(lambda ns: p.find_text(ns,FOLDER),"synthetic backup folder")
+    p.tap(item)
+    p.tap(p.wait_for(lambda ns: picker_button(ns,"Use this folder"),"enabled folder selection"))
+    p.tap(p.wait_for(lambda ns: picker_button(ns,"Allow"),"explicit grant confirmation"))
+
+def main():
+    assert os.environ.get("GITHUB_ACTIONS")=="true", "CI only"
+    assert p.shell("getprop","ro.kernel.qemu").strip()=="1" or p.shell("getprop","ro.boot.qemu").strip()=="1"
+    saved=p.envelope()
+    p.shell("mkdir","-p","/sdcard/"+FOLDER)
+    p.shell("sh","-c", "'echo rasd-synthetic-folder-sentinel > "+SENTINEL+"'")
+    assert p.shell("cat",SENTINEL).strip()=="rasd-synthetic-folder-sentinel"
+    restart_unlock()
+    central("اختيار مجلد النسخ",True)
+    # Cancel first: no grant must appear.
+    p.wait_for(lambda ns: picker_button(ns,"Use this folder",False),"tree picker")
+    p.shell("input","keyevent","4")
+    p.wait_text("اختيار مجلد النسخ")
+    restart_unlock()
+    central("اختيار مجلد النسخ",True)
+    choose_tree()
+    p.wait_text("إذن المجلد محفوظ")
+    restart_unlock()
+    central("إذن المجلد محفوظ")
+    central("إلغاء إذن مجلد النسخ",True)
+    p.wait_text("لم يُحدد مجلد")
+    restart_unlock()
+    central("لم يُحدد مجلد")
+    assert p.shell("cat",SENTINEL).strip()=="rasd-synthetic-folder-sentinel", "Revocation changed existing document"
+    assert p.envelope()==saved,"Folder management changed the vault"
+    print("PASS: SAF tree selection, grant persistence after restart, cancellation and revocation without deleting existing files.")
+
+if __name__=="__main__":
+    main()

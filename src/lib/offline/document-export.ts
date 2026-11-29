@@ -2,7 +2,12 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { parseVaultFile, type RasdVaultFile } from "./crypto";
 
 type ExportResult = { status: "cancelled" } | { status: "verified"; bytes: number };
-interface DocumentBridge { save(options: { data: string }): Promise<unknown>; }
+interface DocumentBridge {
+  save(options: { data: string }): Promise<unknown>;
+  folderStatus(): Promise<unknown>;
+  chooseFolder(): Promise<unknown>;
+  clearFolder(): Promise<unknown>;
+}
 const bridge = registerPlugin<DocumentBridge>("RasdBackupDocument");
 
 export function supportsDocumentExport(): boolean {
@@ -38,4 +43,31 @@ export async function exportEncryptedDocument(file: RasdVaultFile): Promise<Expo
   const bytes = new TextEncoder().encode(data).length;
   if (bytes > 32 * 1024 * 1024) throw new Error("النسخة أكبر من الحد المسموح.");
   return validateDocumentResult(await bridge.save({data}), bytes);
+}
+
+export type BackupFolderStatus = "none" | "granted" | "revoked";
+export function validateFolderStatus(value: unknown): BackupFolderStatus {
+  if (typeof value === "object" && value !== null && "status" in value &&
+      (value.status === "none" || value.status === "granted" || value.status === "revoked"))
+    return value.status;
+  throw new Error("لم يؤكد Android حالة إذن المجلد.");
+}
+function requireFolderBridge() {
+  if (!supportsDocumentExport()) throw new Error("اختيار مجلد النسخ متاح في Android المحلي فقط.");
+}
+export async function getBackupFolderStatus(): Promise<BackupFolderStatus> {
+  requireFolderBridge();
+  return validateFolderStatus(await bridge.folderStatus());
+}
+export async function chooseBackupFolder(): Promise<"granted" | "cancelled"> {
+  requireFolderBridge();
+  const result = await bridge.chooseFolder();
+  if (typeof result === "object" && result !== null && "status" in result &&
+      (result.status === "granted" || result.status === "cancelled")) return result.status;
+  throw new Error("لم يؤكد Android اختيار المجلد.");
+}
+export async function clearBackupFolder(): Promise<void> {
+  requireFolderBridge();
+  if (validateFolderStatus(await bridge.clearFolder()) !== "none")
+    throw new Error("لم يؤكد Android إلغاء إذن المجلد.");
 }
