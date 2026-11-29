@@ -845,6 +845,9 @@ function OfflineRasd() {
               <p role="status">{periodicConsent?.enabled
                 ? periodicConsent.schedulerActive ? "النسخ الدوري مفعّل والجدولة مسجلة في Android." : "الموافقة محفوظة لكن الجدولة غير نشطة؛ أعد تفعيلها."
                 : periodicConsent ? "النسخ الدوري متوقف." : "جار التحقق من حالة الجدولة…"}</p>
+              {periodicConsent?.lastVerifiedAt != null && <p className="muted">آخر نسخة دورية مؤكدة: {new Date(periodicConsent.lastVerifiedAt).toLocaleString("ar-SA")}</p>}
+              {periodicConsent?.lastAttemptAt != null && (periodicConsent.lastVerifiedAt == null || periodicConsent.lastAttemptAt > periodicConsent.lastVerifiedAt) &&
+                <p className="muted" role="status">توجد محاولة أحدث لم يُؤكد اكتمالها بعد؛ سيعيد Android المحاولة وفق سياسة التأخير.</p>}
               <Field label="تواتر النسخ"><select disabled={busy} value={periodicInterval} onChange={e=>setPeriodicInterval(e.target.value as "daily"|"weekly")}>
                 <option value="daily">يوميًا</option><option value="weekly">أسبوعيًا</option>
               </select></Field>
