@@ -12,6 +12,7 @@ public final class RasdPeriodicBackupStateTest {
         String tree = "content://test/tree/one";
         Map<String, Object> values = new HashMap<>();
         expect(!RasdPeriodicBackupState.read(values, tree).enabled);
+        expect("weekly".equals(RasdPeriodicBackupState.read(values, tree).interval));
         values.put(RasdPeriodicBackupState.INTERVAL, "daily");
         expect(!RasdPeriodicBackupState.read(values, tree).enabled);
         values.put(RasdPeriodicBackupState.CONSENT_TREE, tree);

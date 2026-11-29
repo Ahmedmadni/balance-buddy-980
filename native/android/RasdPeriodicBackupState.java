@@ -32,11 +32,11 @@ final class RasdPeriodicBackupState {
         if (selectedTree == null || selectedTree.isEmpty() || !selectedTree.equals(consent)
                 || !("daily".equals(interval) || "weekly".equals(interval))
                 || !validTimestamp(attempt) || !validTimestamp(verified))
-            return new RasdPeriodicBackupState(false, "daily", null, null);
+            return new RasdPeriodicBackupState(false, "weekly", null, null);
         Long lastAttempt = (Long) attempt;
         Long lastVerified = (Long) verified;
         if (lastVerified != null && lastAttempt == null)
-            return new RasdPeriodicBackupState(false, "daily", null, null);
+            return new RasdPeriodicBackupState(false, "weekly", null, null);
         return new RasdPeriodicBackupState(true, (String) interval, lastAttempt, lastVerified);
     }
 

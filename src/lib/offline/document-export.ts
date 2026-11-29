@@ -92,7 +92,9 @@ export type PeriodicConsent = {
   enabled: boolean;
   interval: "daily" | "weekly";
   folderGranted: boolean;
-  schedulerActive: false;
+  schedulerActive: boolean;
+  lastAttemptAt: number | null;
+  lastVerifiedAt: number | null;
 };
 
 export function validatePeriodicConsent(value: unknown): PeriodicConsent {
@@ -100,10 +102,16 @@ export function validatePeriodicConsent(value: unknown): PeriodicConsent {
       && "enabled" in value && typeof value.enabled === "boolean"
       && "interval" in value && (value.interval === "daily" || value.interval === "weekly")
       && "folderGranted" in value && typeof value.folderGranted === "boolean"
-      && "schedulerActive" in value && value.schedulerActive === false
-      && (!value.enabled || value.folderGranted))
+      && "schedulerActive" in value && typeof value.schedulerActive === "boolean"
+      && "lastAttemptAt" in value && (value.lastAttemptAt === null ||
+        (typeof value.lastAttemptAt === "number" && Number.isSafeInteger(value.lastAttemptAt) && value.lastAttemptAt >= 0))
+      && "lastVerifiedAt" in value && (value.lastVerifiedAt === null ||
+        (typeof value.lastVerifiedAt === "number" && Number.isSafeInteger(value.lastVerifiedAt) && value.lastVerifiedAt >= 0))
+      && (!value.enabled || value.folderGranted)
+      && (value.lastVerifiedAt === null || value.lastAttemptAt !== null))
     return { enabled: value.enabled, interval: value.interval,
-      folderGranted: value.folderGranted, schedulerActive: false };
+      folderGranted: value.folderGranted, schedulerActive: value.schedulerActive,
+      lastAttemptAt: value.lastAttemptAt, lastVerifiedAt: value.lastVerifiedAt };
   throw new Error("لم يؤكد Android حالة الموافقة على النسخ الدوري.");
 }
 
@@ -112,14 +120,13 @@ export async function getPeriodicConsent(): Promise<PeriodicConsent> {
   return validatePeriodicConsent(await bridge.periodicStatus());
 }
 
-// Internal bridge only: do not expose a UI activation control until the
-// actual native scheduling service is connected and tested.
+// The local-only Android JobScheduler bridge is explicit opt-in; no browser fallback exists.
 export async function configurePeriodicConsent(enabled: boolean, interval: "daily" | "weekly"): Promise<PeriodicConsent> {
   requireFolderBridge();
   if (typeof enabled !== "boolean" || (interval !== "daily" && interval !== "weekly"))
     throw new Error("إعدادات النسخ الدوري غير صالحة.");
   const state = validatePeriodicConsent(await bridge.configurePeriodic({ enabled, interval }));
-  if (state.enabled !== enabled || (enabled && state.interval !== interval))
+  if (state.enabled !== enabled || (!enabled && state.schedulerActive))
     throw new Error("لم يؤكد Android حفظ الإعداد المطلوب.");
   return state;
 }

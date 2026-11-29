@@ -23,16 +23,16 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
-/** Explicit user-selected export; never requests broad storage permissions,
- * or claims remote sync. A separate explicit tree selection can retain a
- * grant for future optional scheduling; selection alone never writes data. */
+/** Explicit encrypted export and optional local periodic scheduling.
+ * Never requests broad storage permissions or claims remote sync; the
+ * user-selected SAF tree is the only destination and selection alone writes nothing. */
 @CapacitorPlugin(name = "RasdBackupDocument")
 public class RasdBackupDocumentPlugin extends Plugin {
     private static final int MAX_BYTES = 32 * 1024 * 1024;
     private final AtomicBoolean busy = new AtomicBoolean(false);
 
-    private static final String FOLDER_PREFS = "rasd_backup_folder_v1";
-    private static final String FOLDER_URI = "tree_uri";
+    static final String FOLDER_PREFS = "rasd_backup_folder_v1";
+    static final String FOLDER_URI = "tree_uri";
     private static final int TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
 
     private SharedPreferences folderPrefs() {
@@ -43,7 +43,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         return context.getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
     }
 
-    private static SharedPreferences.Editor resetPeriodicState(SharedPreferences.Editor editor) {
+    static SharedPreferences.Editor resetPeriodicState(SharedPreferences.Editor editor) {
         return editor.remove(RasdPeriodicBackupState.CONSENT_TREE)
                 .remove(RasdPeriodicBackupState.INTERVAL)
                 .remove(RasdPeriodicBackupState.LAST_ATTEMPT)
@@ -54,7 +54,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         return savedTree(getContext());
     }
 
-    private static Uri savedTree(Context context) {
+    static Uri savedTree(Context context) {
         String value = folderPrefs(context).getString(FOLDER_URI, null);
         return value == null ? null : Uri.parse(value);
     }
@@ -63,7 +63,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         return hasTreeGrant(getContext(), tree);
     }
 
-    private static boolean hasTreeGrant(Context context, Uri tree) {
+    static boolean hasTreeGrant(Context context, Uri tree) {
         if (tree == null || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)) return false;
         for (UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
             if (tree.equals(permission.getUri()) && permission.isReadPermission() && permission.isWritePermission()) return true;
@@ -96,8 +96,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         } catch (Exception ignored) { call.reject("تعذر التحقق من إذن مجلد النسخ."); }
     }
 
-    // Consent is persisted separately from the actual scheduler. This stage
-    // exposes no background job and never writes a backup automatically.
+    // Consent metadata and the actual persisted Android schedule are reported separately.
     private static JSObject periodicResult(Context context) {
         Uri tree = savedTree(context);
         boolean granted = hasTreeGrant(context, tree);
@@ -107,14 +106,42 @@ public class RasdBackupDocumentPlugin extends Plugin {
         result.put("enabled", state.enabled && granted);
         result.put("interval", state.interval);
         result.put("folderGranted", granted);
-        result.put("schedulerActive", false);
+        result.put("schedulerActive", RasdPeriodicBackupScheduler.isPeriodicScheduled(context));
+        result.put("lastAttemptAt", state.lastAttemptAt == null ? org.json.JSONObject.NULL : state.lastAttemptAt);
+        result.put("lastVerifiedAt", state.lastVerifiedAt == null ? org.json.JSONObject.NULL : state.lastVerifiedAt);
         return result;
     }
 
     @PluginMethod
     public void periodicStatus(PluginCall call) {
-        try { call.resolve(periodicResult(getContext())); }
-        catch (Exception ignored) { call.reject("تعذر قراءة إعدادات النسخ الدوري."); }
+        try {
+            // Force-stop can remove Android jobs even when consent is durable.
+            // Restore registration only under the same reservation as folder
+            // mutations, and only for the exact still-authorized tree.
+            RasdBackupOperation reservation;
+            try { reservation = RasdBackupOperation.acquire(); }
+            catch (IllegalStateException occupied) {
+                call.resolve(periodicResult(getContext()));
+                return;
+            }
+            try (RasdBackupOperation held = reservation) {
+                Uri tree = savedTree();
+                SharedPreferences prefs = folderPrefs();
+                RasdPeriodicBackupState state = RasdPeriodicBackupState.read(
+                        prefs.getAll(), tree == null ? null : tree.toString());
+                if (!hasTreeGrant(tree)) {
+                    if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
+                } else if (!state.enabled) {
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
+                } else if (!RasdPeriodicBackupScheduler.isPeriodicScheduled(getContext())) {
+                    // A successful prior backup remains authoritative. The
+                    // initial job rechecks due time before any provider write.
+                    RasdPeriodicBackupScheduler.schedule(getContext(), state.interval);
+                }
+                call.resolve(periodicResult(getContext()));
+            }
+        } catch (Exception ignored) { call.reject("تعذر قراءة إعدادات النسخ الدوري."); }
     }
 
     @PluginMethod
@@ -127,6 +154,20 @@ public class RasdBackupDocumentPlugin extends Plugin {
             call.reject("إعدادات النسخ الدوري غير صالحة."); return;
         }
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
+        // Disabling only changes consent metadata and cancels jobs. Do it even
+        // if a worker currently owns the snapshot reservation; its cancellation
+        // checkpoint observes the cleared consent before continuing its write.
+        if (!(Boolean) enabled) {
+            try {
+                if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
+                // Clear consent first so onStopJob cannot request a retry.
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
+                call.resolve(periodicResult(getContext()));
+            } catch (Exception ignored) {
+                call.reject("لم يكتمل إيقاف النسخ الدوري؛ أعد المحاولة.");
+            } finally { busy.set(false); }
+            return;
+        }
         try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
             SharedPreferences prefs = folderPrefs();
             Uri tree = savedTree();
@@ -141,10 +182,32 @@ public class RasdBackupDocumentPlugin extends Plugin {
                     throw new IllegalStateException();
                 if (!hasTreeGrant(tree)) {
                     if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
                     throw new IllegalStateException();
                 }
-            } else if (!resetPeriodicState(prefs.edit()).commit()) {
-                throw new IllegalStateException();
+                if (!RasdPeriodicBackupScheduler.schedule(getContext(), (String) interval)) {
+                    // If changing an already-active schedule failed, restore its
+                    // previous interval and verified timestamps before retrying it.
+                    if (old.enabled) {
+                        SharedPreferences.Editor rollback = prefs.edit()
+                                .putString(RasdPeriodicBackupState.CONSENT_TREE, tree.toString())
+                                .putString(RasdPeriodicBackupState.INTERVAL, old.interval);
+                        if (old.lastAttemptAt == null) rollback.remove(RasdPeriodicBackupState.LAST_ATTEMPT);
+                        else rollback.putLong(RasdPeriodicBackupState.LAST_ATTEMPT, old.lastAttemptAt);
+                        if (old.lastVerifiedAt == null) rollback.remove(RasdPeriodicBackupState.LAST_VERIFIED);
+                        else rollback.putLong(RasdPeriodicBackupState.LAST_VERIFIED, old.lastVerifiedAt);
+                        if (!rollback.commit()) throw new IllegalStateException();
+                    }
+                    // A first opt-in remains saved but visibly inactive so the
+                    // user can retry; no backup is claimed until a job is registered.
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
+                    if (old.enabled) RasdPeriodicBackupScheduler.schedule(getContext(), old.interval);
+                }
+            } else {
+                if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                // Cancel again after the consent write so an onStopJob callback
+                // cannot leave a persisted retry behind.
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
             }
             call.resolve(periodicResult(getContext()));
         } catch (Exception ignored) { call.reject("لم يكتمل حفظ إعدادات النسخ الدوري."); }
@@ -186,6 +249,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
             acquired = true;
             if (!hasTreeGrant(tree) || !resetPeriodicState(folderPrefs().edit()).putString(FOLDER_URI, tree.toString()).commit())
                 throw new IllegalStateException();
+            RasdPeriodicBackupScheduler.cancelAll(getContext());
             folderResult(call, "granted");
         } catch (Exception ignored) {
             if (acquired) {
@@ -204,13 +268,19 @@ public class RasdBackupDocumentPlugin extends Plugin {
     @PluginMethod
     public void clearFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
-        try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
-            // Disable periodic consent durably before releasing the external grant.
+        try {
+            // Revoke consent before stopping jobs so their onStopJob callback
+            // cannot request a retry. If another export owns the lock, the
+            // folder grant remains and the user can retry this removal.
             if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
-            releaseTree(savedTree());
-            if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
+            RasdPeriodicBackupScheduler.cancelAll(getContext());
+            try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
+                releaseTree(savedTree());
+                if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
+            }
             folderResult(call, "none");
-        } catch (Exception ignored) { call.reject("لم يكتمل إلغاء إذن المجلد؛ أعد المحاولة."); }
+        } catch (Exception ignored) { call.reject("أُوقفت الموافقة الدورية؛ لم يكتمل إلغاء إذن المجلد، أعد المحاولة."); }
         finally { busy.set(false); }
     }
 
@@ -262,11 +332,24 @@ public class RasdBackupDocumentPlugin extends Plugin {
 
     // Shared native writer, deliberately independent of PluginCall and WebView.
     // Callers must own the backup operation reservation for the entire write.
-    private static int writeCommittedToFolder(Context context) throws Exception {
+    interface BackupCancellation { boolean cancelled(); }
+
+    private static void checkNotCancelled(BackupCancellation cancellation) throws Exception {
+        if (Thread.currentThread().isInterrupted() || (cancellation != null && cancellation.cancelled()))
+            throw new InterruptedException("Backup operation cancelled");
+    }
+
+    static int writeCommittedToFolder(Context context) throws Exception {
+        return writeCommittedToFolder(context, () -> false);
+    }
+
+    static int writeCommittedToFolder(Context context, BackupCancellation cancellation) throws Exception {
+        checkNotCancelled(cancellation);
         Uri tree = savedTree(context);
         if (!hasTreeGrant(context, tree)) throw new IllegalStateException();
         byte[] expected = RasdAtomicVaultPlugin.committedBackupSnapshot(context, MAX_BYTES);
         validateCommittedEnvelope(expected);
+        checkNotCancelled(cancellation);
         if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
         ContentResolver resolver = context.getContentResolver();
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
@@ -274,18 +357,31 @@ public class RasdBackupDocumentPlugin extends Plugin {
         Uri document = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name);
         if (document == null || !"content".equals(document.getScheme())
             || !tree.getAuthority().equals(document.getAuthority())) throw new IllegalStateException();
+        checkNotCancelled(cancellation);
         if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
-        writeAndVerify(resolver, document, expected);
+        writeAndVerify(resolver, document, expected, cancellation);
+        checkNotCancelled(cancellation);
         if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
         return expected.length;
     }
 
     private static void writeAndVerify(ContentResolver resolver, Uri uri, byte[] expected) throws Exception {
+        writeAndVerify(resolver, uri, expected, () -> false);
+    }
+
+    private static void writeAndVerify(ContentResolver resolver, Uri uri, byte[] expected,
+            BackupCancellation cancellation) throws Exception {
         try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
             if (out == null) throw new IllegalStateException();
-            out.write(expected);
+            for (int offset = 0; offset < expected.length; offset += 8192) {
+                checkNotCancelled(cancellation);
+                int length = Math.min(8192, expected.length - offset);
+                out.write(expected, offset, length);
+            }
+            checkNotCancelled(cancellation);
             out.flush();
         }
+        checkNotCancelled(cancellation);
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         long count = 0;
         try (InputStream in = resolver.openInputStream(uri)) {
@@ -293,11 +389,13 @@ public class RasdBackupDocumentPlugin extends Plugin {
             byte[] buffer = new byte[8192];
             int read;
             while ((read = in.read(buffer)) != -1) {
+                checkNotCancelled(cancellation);
                 count += read;
                 if (count > expected.length) throw new IllegalStateException();
                 digest.update(buffer, 0, read);
             }
         }
+        checkNotCancelled(cancellation);
         if (count != expected.length || !MessageDigest.isEqual(digest.digest(),
             MessageDigest.getInstance("SHA-256").digest(expected))) throw new IllegalStateException();
     }
