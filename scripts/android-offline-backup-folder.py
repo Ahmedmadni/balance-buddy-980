@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 spec = importlib.util.spec_from_file_location("persistence", Path(__file__).with_name("android-offline-vault-persistence.py"))
 p = importlib.util.module_from_spec(spec)
@@ -48,6 +50,9 @@ def central(label, click=False):
         if reverse: a,b=b,a
         p.shell("input","swipe",str(x),str(a),str(x),str(b),"500")
         time.sleep(.4)
+    evidence = Path("android-offline-evidence")
+    evidence.mkdir(exist_ok=True)
+    (evidence / "backup-folder-failure.xml").write_text(p.shell("cat","/sdcard/rasd-persistence.xml"),encoding="utf-8")
     raise AssertionError("Cannot locate central control: "+label)
 
 def restart_unlock():
@@ -156,11 +161,22 @@ def main():
     central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
     jobs = p.shell("dumpsys","jobscheduler")
     assert "RasdPeriodicBackupJobService" in jobs, "Persisted local backup service not registered"
-    # Dispatch the real persisted initial JobScheduler ID deterministically;
-    # this still executes the registered JobService, not a direct writer call.
+    def backup_prefs():
+        return p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
+    def timestamp(key):
+        node = ET.fromstring(backup_prefs()).find("long[@name='"+key+"']")
+        return int(node.get("value")) if node is not None else None
+    # If Android has not started the first job yet, dispatch the actual
+    # registered initial job. It may finish naturally before the shell call.
     initial_job_id = str(int("52415345",16))
-    p.shell("cmd","jobscheduler","run","-f",p.APP,initial_job_id)
-    prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
+    if timestamp("periodic_last_attempt") is None:
+        try:
+            p.shell("cmd","jobscheduler","run","-f",p.APP,initial_job_id)
+        except subprocess.CalledProcessError:
+            # A completed/started initial job is acceptable only with
+            # evidence of its real native attempt. Readback is required below.
+            assert timestamp("periodic_last_attempt") is not None
+    prefs = backup_prefs()
     assert 'name="periodic_consent_tree"' in prefs and 'name="periodic_interval">weekly</string>' in prefs
     scheduler_prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_periodic_scheduler_v1.xml")
     assert 'name="periodic_registered" value="true"' in scheduler_prefs
@@ -173,17 +189,24 @@ def main():
             if json.loads(raw)!=json.loads(saved): return None
         except json.JSONDecodeError:
             return None
+        attempt, verified = timestamp("periodic_last_attempt"), timestamp("periodic_last_verified")
+        if attempt is None or verified is None or verified < attempt:
+            return None
         return name,raw
-    scheduled_name,scheduled_raw=p.wait_for(scheduled_file,"first scheduled encrypted backup",timeout=120)
+    scheduled_name,scheduled_raw=p.wait_for(scheduled_file,"first scheduled encrypted backup with verified native readback",timeout=120)
     outputs[scheduled_name]=scheduled_raw
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
     assert re.search(r'name="periodic_last_attempt" value="[1-9][0-9]*"',prefs)
     assert re.search(r'name="periodic_last_verified" value="[1-9][0-9]*"',prefs)
     assert p.envelope()==saved, "Scheduled backup changed the committed vault"
+    verified_before_restart = timestamp("periodic_last_verified")
     restart_unlock()
     central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
     jobs_after_restart = p.shell("dumpsys","jobscheduler")
     assert "RasdPeriodicBackupJobService" in jobs_after_restart
+    assert timestamp("periodic_last_verified")==verified_before_restart, "Reopening replaced verified backup history"
+    assert files()==original|set(outputs), "Reopening created an early duplicate backup"
+    print("PASS: after force-stop, previously authorized schedule registered again and verified history preserved.")
     central("إيقاف النسخ الدوري",True)
     p.wait_text("النسخ الدوري متوقف.")
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
