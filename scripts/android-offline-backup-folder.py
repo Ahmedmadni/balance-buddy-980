@@ -158,6 +158,8 @@ def main():
     assert "RasdPeriodicBackupJobService" in jobs, "Persisted local backup service not registered"
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
     assert 'name="periodic_consent_tree"' in prefs and 'name="periodic_interval">weekly</string>' in prefs
+    scheduler_prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_periodic_scheduler_v1.xml")
+    assert 'name="periodic_registered" value="true"' in scheduler_prefs
     def scheduled_file(ns):
         names=files()-original-set(outputs)
         if len(names)!=1: return None
@@ -176,10 +178,14 @@ def main():
     assert p.envelope()==saved, "Scheduled backup changed the committed vault"
     restart_unlock()
     central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
+    jobs_after_restart = p.shell("dumpsys","jobscheduler")
+    assert "RasdPeriodicBackupJobService" in jobs_after_restart
     central("إيقاف النسخ الدوري",True)
     p.wait_text("النسخ الدوري متوقف.")
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
     assert "periodic_consent_tree" not in prefs and "periodic_interval" not in prefs
+    scheduler_prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_periodic_scheduler_v1.xml")
+    assert 'name="periodic_registered" value="false"' in scheduler_prefs
     central("إلغاء إذن مجلد النسخ",True)
     p.wait_text("لم يُحدد مجلد")
     restart_unlock()
