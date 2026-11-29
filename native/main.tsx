@@ -22,6 +22,7 @@ import {
 } from "../src/lib/offline/device-unlock";
 import { AppPatternGrid } from "./AppPatternGrid";
 import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
+import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
 import {
   enrollAppLock, removeAppLock, unlockAppLock, probeAppLock, invalidateAppLocks,
   supportsAppLockPlatform, validAppCredential, type AppLockMethod, type AppLockProbe,
@@ -164,8 +165,43 @@ function OfflineRasd() {
       setError("هذه النسخة محلية ومخصصة لتطبيق Android المثبّت فقط.");
       return;
     }
-    void inspectDeviceVault().then(snapshot => {
+    let listener: { remove: () => Promise<void> } | undefined;
+    let backgroundTimeout: ReturnType<typeof setTimeout> | undefined;
+    let eventRevision = 0;
+    let lifecycleFailed = false;
+    const deadline = new BackgroundLockDeadline();
+    const now = () => ({ wall: Date.now(), monotonic: performance.now() });
+    const clearBackgroundTimeout = () => {
+      if (backgroundTimeout !== undefined) clearTimeout(backgroundTimeout);
+      backgroundTimeout = undefined;
+    };
+    const applyAppState = (isActive: boolean) => {
+      if (!active || lifecycleFailed) return;
+      clearBackgroundTimeout();
+      if (!isActive) {
+        const remaining = deadline.inactive(now());
+        if (remaining === 0) lock();
+        else backgroundTimeout = setTimeout(lock, remaining);
+      } else {
+        // Timers can suspend with WebView. Enforce elapsed time on resume.
+        if (deadline.resume(now())) lock();
+      }
+    };
+    // Do not expose vault entry points until lifecycle monitoring is installed.
+    // An event arriving during getState supersedes that initial snapshot.
+    void App.addListener("appStateChange", ({ isActive }) => {
+      eventRevision++;
+      applyAppState(isActive);
+    }).then(async l => {
+      if (!active) { await l.remove(); return; }
+      listener = l;
+      const revision = eventRevision;
+      const state = await App.getState();
       if (!active) return;
+      if (revision === eventRevision) applyAppState(state.isActive);
+      return inspectDeviceVault();
+    }).then(snapshot => {
+      if (!active || !snapshot) return;
       if (snapshot.kind === "empty") {
         setStage("setup");
       } else if (snapshot.kind === "ready") {
@@ -181,25 +217,19 @@ function OfflineRasd() {
         setError("كل ملفات الخزنة المحلية غير سليمة. لم تُمسح أي نسخة؛ استخدم نسخة احتياطية خارجية معتمدة.");
         setStage("failed");
       }
-    }).catch(e => { if (active) { setError(errorText(e)); setStage("failed"); }});
-    let listener: { remove: () => Promise<void> } | undefined;
-    let backgroundTimeout: ReturnType<typeof setTimeout> | undefined;
-    let inactiveAt: number | null = null;
-    void App.addListener("appStateChange", ({ isActive }) => {
-      if (!isActive) {
-        if (inactiveAt === null) inactiveAt = Date.now();
-        if (backgroundTimeout) clearTimeout(backgroundTimeout);
-        backgroundTimeout = setTimeout(lock, Math.max(0, 60000 - (Date.now() - inactiveAt)));
-      } else {
-        // Android suspends JavaScript timers in the background. Enforce the
-        // elapsed timeout *on resume* before sensitive data can be reused.
-        if (inactiveAt !== null && Date.now() - inactiveAt >= 60000) lock();
-        inactiveAt = null;
-        if (backgroundTimeout) clearTimeout(backgroundTimeout);
-        backgroundTimeout = undefined;
-      }
-    }).then(l => { if (active) listener = l; else void l.remove(); });
-    return () => { active = false; if (backgroundTimeout) clearTimeout(backgroundTimeout); void listener?.remove(); };
+    }).catch(e => {
+      if (!active) return;
+      lifecycleFailed = true;
+      clearBackgroundTimeout();
+      lock();
+      setError(errorText(e));
+      setStage("failed");
+    });
+    return () => {
+      active = false;
+      clearBackgroundTimeout();
+      void listener?.remove();
+    };
   }, [lock]);
 
   async function action(fn: () => Promise<void>) {
