@@ -115,19 +115,32 @@ public class RasdBackupDocumentPlugin extends Plugin {
     @PluginMethod
     public void periodicStatus(PluginCall call) {
         try {
-            Uri tree = savedTree();
-            RasdPeriodicBackupState state = RasdPeriodicBackupState.read(
-                    folderPrefs().getAll(), tree == null ? null : tree.toString());
-            if (state.enabled && hasTreeGrant(tree) && !RasdPeriodicBackupScheduler.isPeriodicScheduled(getContext())) {
-                // Keep explicit consent if Android temporarily refuses scheduling.
-                // The UI reports the inactive scheduler and may retry on demand.
-            } else if (!hasTreeGrant(tree)) {
-                resetPeriodicState(folderPrefs().edit()).commit();
-                RasdPeriodicBackupScheduler.cancelAll(getContext());
-            } else if (!state.enabled) {
-                RasdPeriodicBackupScheduler.cancelAll(getContext());
+            // Force-stop can remove Android jobs even when consent is durable.
+            // Restore registration only under the same reservation as folder
+            // mutations, and only for the exact still-authorized tree.
+            RasdBackupOperation reservation;
+            try { reservation = RasdBackupOperation.acquire(); }
+            catch (IllegalStateException occupied) {
+                call.resolve(periodicResult(getContext()));
+                return;
             }
-            call.resolve(periodicResult(getContext()));
+            try (RasdBackupOperation held = reservation) {
+                Uri tree = savedTree();
+                SharedPreferences prefs = folderPrefs();
+                RasdPeriodicBackupState state = RasdPeriodicBackupState.read(
+                        prefs.getAll(), tree == null ? null : tree.toString());
+                if (!hasTreeGrant(tree)) {
+                    if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
+                } else if (!state.enabled) {
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
+                } else if (!RasdPeriodicBackupScheduler.isPeriodicScheduled(getContext())) {
+                    // A successful prior backup remains authoritative. The
+                    // initial job rechecks due time before any provider write.
+                    RasdPeriodicBackupScheduler.schedule(getContext(), state.interval);
+                }
+                call.resolve(periodicResult(getContext()));
+            }
         } catch (Exception ignored) { call.reject("تعذر قراءة إعدادات النسخ الدوري."); }
     }
 
