@@ -72,29 +72,28 @@ login_detected=""
 for attempt in 1 2 3; do
   sleep 12
   adb exec-out screencap -p > "$EVIDENCE/portrait-$attempt.png" 2>/dev/null || true
-  timeout 30s adb shell uiautomator dump /data/local/tmp/rasd-window.xml     > "$EVIDENCE/uiautomator-$attempt.log" 2>&1 || true
-  adb exec-out cat /data/local/tmp/rasd-window.xml     > "$EVIDENCE/portrait-ui.xml" 2>/dev/null || true
-  if grep -Eq 'مرحب|تسجيل الدخول|متابعة باستخدام جوجل|Google|رصد' "$EVIDENCE/portrait-ui.xml"; then
+  # Remove stale XML before each dump; never pass on a previous attempt.
+  adb shell rm -f /data/local/tmp/rasd-window.xml
+  timeout 30s adb shell uiautomator dump /data/local/tmp/rasd-window.xml > "$EVIDENCE/uiautomator-$attempt.log" 2>&1 || true
+  adb exec-out cat /data/local/tmp/rasd-window.xml > "$EVIDENCE/portrait-$attempt.xml" 2>/dev/null || true
+  cp "$EVIDENCE/portrait-$attempt.xml" "$EVIDENCE/portrait-ui.xml"
+  if ! grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml" &&
+     grep -Fq 'فتح حساب رصد في المتصفح' "$EVIDENCE/portrait-ui.xml"; then
     login_detected=1
     break
   fi
+  if [ "$attempt" != 3 ] && grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml"; then
+    echo "::warning::Hosted WebView connection failed on attempt $attempt; retrying cold launch."
+    adb shell am force-stop "$APP"
+    adb shell am start -W -n "$APP/.MainActivity" > "$EVIDENCE/relaunch-$attempt.txt"
+  fi
 done
 if [ -z "$login_detected" ]; then
-  echo "::error::Android login screen not observable. Emulator/SystemUI may be hung or network-hosted WebView may not have loaded; inspect screenshots and logs. Do not claim app validation."
-  exit 1
-fi
-
-# Do not confuse the local offline recovery page with a stale deployed login.
-# Network failures on hosted WebView are a separate acceptance blocker.
-if grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml"; then
-  echo "::error::Android hosted WebView could not reach Lovable; offline recovery page displayed. Native intent routing was checked separately."
-  exit 1
-fi
-
-# Source CI must not silently pass against an older hosted SSR deployment:
-# this Android build runs the LIVE site, not the bundled Vite build.
-if ! grep -Fq 'فتح حساب رصد في المتصفح' "$EVIDENCE/portrait-ui.xml"; then
-  echo "::error::Hosted Lovable login is stale: Android-safe browser sign-in UI was not published. Publish main before release testing."
+  if grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml"; then
+    echo "::error::Android hosted WebView could not reach Lovable after retries; offline recovery page displayed."
+  else
+    echo "::error::Hosted Android-safe login screen not observed after retries; inspect screenshots and logs."
+  fi
   exit 1
 fi
 
