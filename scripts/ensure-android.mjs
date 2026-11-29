@@ -338,3 +338,35 @@ if (localOnly) {
     writeFileSync(activityJava, activitySource);
   }
 }
+
+// Persisted optional backup scheduling is installed only in the isolated
+// local APK. The legacy hosted application never receives this service.
+if (localOnly) {
+  for (const [sourcePath, className] of [
+    ["native/android/RasdPeriodicBackupSchedule.java", "RasdPeriodicBackupSchedule.java"],
+    ["native/android/RasdPeriodicBackupScheduler.java", "RasdPeriodicBackupScheduler.java"],
+    ["native/android/RasdPeriodicBackupJobService.java", "RasdPeriodicBackupJobService.java"],
+  ]) {
+    const source = readFileSync(sourcePath, "utf8");
+    if (!source.startsWith("package " + nativePackage + ";"))
+      throw new Error(className + " package mismatch");
+    writeFileSync("android/app/src/main/java/" + javaPackagePath + "/" + className, source);
+  }
+  manifest = readFileSync(manifestPath, "utf8");
+  if (!manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED')) {
+    manifest = manifest.replace("<application",
+      '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\\n    <application');
+  }
+  const serviceName = nativePackage + ".RasdPeriodicBackupJobService";
+  if (!manifest.includes('android:name="' + serviceName + '"')) {
+    const service = '    <service android:name="' + serviceName +
+      '" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />';
+    if (!manifest.includes("</application>")) throw new Error("Android application closing tag missing");
+    manifest = manifest.replace("</application>", service + "\\n    </application>");
+  }
+  if (!manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED') ||
+      !manifest.includes('android:name="' + serviceName + '"') ||
+      !manifest.includes('android:permission="android.permission.BIND_JOB_SERVICE"'))
+    throw new Error("Cannot register persisted local periodic backup service");
+  writeFileSync(manifestPath, manifest);
+}
