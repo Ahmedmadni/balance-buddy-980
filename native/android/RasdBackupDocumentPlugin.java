@@ -184,7 +184,6 @@ public class RasdBackupDocumentPlugin extends Plugin {
                         if (old.lastVerifiedAt == null) rollback.remove(RasdPeriodicBackupState.LAST_VERIFIED);
                         else rollback.putLong(RasdPeriodicBackupState.LAST_VERIFIED, old.lastVerifiedAt);
                         if (!rollback.commit()) throw new IllegalStateException();
-                        RasdPeriodicBackupScheduler.schedule(getContext(), old.interval);
                     }
                     // A first opt-in remains saved but visibly inactive so the
                     // user can retry; no backup is claimed until a job is registered.
