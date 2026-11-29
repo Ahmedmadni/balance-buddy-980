@@ -23,6 +23,7 @@ import {
 import { AppPatternGrid } from "./AppPatternGrid";
 import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
+import { exportEncryptedDocument, supportsDocumentExport } from "../src/lib/offline/document-export";
 import {
   enrollAppLock, removeAppLock, unlockAppLock, probeAppLock, invalidateAppLocks,
   supportsAppLockPlatform, validAppCredential, type AppLockMethod, type AppLockProbe,
@@ -575,6 +576,17 @@ function OfflineRasd() {
       setInfo("اكتملت استعادة النسخة المشفرة محليًا. راجع المحافظ والأرصدة.");
     });
   }
+  function saveBackupDocument() {
+    void action(async () => {
+      const snapshot = fileRef.current, session = opened.current, epoch = lockEpoch.current;
+      if (!snapshot || !session) throw new Error("افتح الخزنة أولًا.");
+      const result = await exportEncryptedDocument(snapshot);
+      if (lockEpoch.current !== epoch || opened.current !== session || fileRef.current !== snapshot) return;
+      setInfo(result.status === "verified"
+        ? "تمت كتابة النسخة المشفرة والتحقق من قراءتها من المزوّد. لا يثبت ذلك اكتمال رفعها للسحابة."
+        : "أُلغيت عملية الحفظ؛ لم تعتمد نسخة جديدة.");
+    });
+  }
   function manageSafetyCopy(retire: boolean) {
     void action(async()=>{
       const snapshot=fileRef.current, session=opened.current, epoch=lockEpoch.current, revision=importRevision.current;
@@ -761,6 +773,10 @@ function OfflineRasd() {
           </> : <p className="muted">لفتح رصد بالبصمة أو قفل الجهاز، تحتاج Android 11 أو أحدث وقفل شاشة آمنًا مفعّلًا. سيظل الدخول بكلمة المرور الرئيسية متاحًا.</p>}
           <hr/>
           <p>الملف المُصدّر مشفّر بالكامل، ويمكنك اختيار Google Drive أو تطبيق الملفات في نافذة مشاركة Android. لا تتم أي مزامنة تلقائية.</p>
+          {supportsDocumentExport() && <>
+            <button className="primary full" disabled={busy||!file} onClick={saveBackupDocument}><FileDown size={18}/> حفظ نسخة مشفرة مباشرة</button>
+            <p className="muted">اختر المجلد عبر منتقي Android. يتحقق رصد من إعادة قراءة الملف بعد الكتابة. لا يطلب إذن الوصول العام إلى الملفات.</p>
+          </>}
           <button className="primary full" disabled={busy||!file} onClick={()=>void action(async()=>{if(!fileRef.current)throw Error("الخزنة مغلقة");await shareEncryptedBackup(fileRef.current);setInfo("تم فتح نافذة المشاركة. تأكد بنفسك من حفظ الملف في المكان المختار.");})}><FileDown size={18}/> تصدير نسخة مشفرة</button>
           <hr/>
           <h3>تغيير كلمة المرور الرئيسية</h3>

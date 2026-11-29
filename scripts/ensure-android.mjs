@@ -311,3 +311,19 @@ if (localOnly) {
       !manifest.includes('android:fullBackupContent="@xml/rasd_no_backup"')) throw new Error("Cannot apply explicit backup exclusions");
   writeFileSync(manifestPath, manifest);
 }
+
+// User-selected document export belongs only to the independent local APK.
+if (localOnly) {
+  const pluginPath = "android/app/src/main/java/" + javaPackagePath + "/RasdBackupDocumentPlugin.java";
+  const source = readFileSync("native/android/RasdBackupDocumentPlugin.java", "utf8");
+  if (!source.startsWith("package " + nativePackage + ";")) throw new Error("Backup document package mismatch");
+  writeFileSync(pluginPath, source);
+  activitySource = readFileSync(activityJava, "utf8");
+  if (!activitySource.includes("registerPlugin(RasdBackupDocumentPlugin.class)")) {
+    if (!activitySource.includes("registerPlugin(RasdAppLockPlugin.class);"))
+      throw new Error("Local document export requires the local bridges");
+    activitySource = activitySource.replace("registerPlugin(RasdAppLockPlugin.class);",
+      "registerPlugin(RasdAppLockPlugin.class);\n        registerPlugin(RasdBackupDocumentPlugin.class);");
+    writeFileSync(activityJava, activitySource);
+  }
+}

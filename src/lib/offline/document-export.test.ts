@@ -1,0 +1,32 @@
+import { describe, expect, test } from "bun:test";
+import { createVault, unlockWithPassword } from "./crypto";
+import { documentPayload, validateDocumentResult } from "./document-export";
+
+describe("offline document export", () => {
+  test("exports only encrypted envelope fields and preserves password unlock", async () => {
+    const password = "Offline-export-regression-password-123!";
+    const created = await createVault(password);
+    const extra = { ...created.file, plaintext: "private financial draft",
+      vault: { ...created.file.vault, secret: "extra plaintext" } };
+    const payload = documentPayload(extra);
+    try {
+      expect(payload).not.toContain("private financial draft");
+      expect(payload).not.toContain("extra plaintext");
+      expect(payload).not.toContain(password);
+      expect(payload).not.toContain(created.recoveryCode);
+      const opened = await unlockWithPassword(JSON.parse(payload), password);
+      expect(opened.ledger.wallets.length).toBe(0);
+      opened.keyBytes.fill(0);
+    } finally { created.keyBytes.fill(0); }
+  }, 120000);
+
+  test("cancellation is distinct from success; missing or incorrect readback fails", () => {
+    expect(validateDocumentResult({ status: "cancelled" }, 100)).toEqual({ status: "cancelled" });
+    expect(validateDocumentResult({ status: "verified", bytes: 100 }, 100))
+      .toEqual({ status: "verified", bytes: 100 });
+    for (const response of [undefined, {}, {status:"verified"}, {status:"verified",bytes:99},
+      {status:"success",bytes:100}]) {
+      expect(() => validateDocumentResult(response,100)).toThrow();
+    }
+  });
+});

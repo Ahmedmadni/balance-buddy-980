@@ -34,3 +34,6 @@ echo "PASS: Rasd local-only setup screen renders with network disabled."
 
 # Actual financial persistence and password unlock, not merely setup rendering.
 python3 scripts/android-offline-vault-persistence.py "$APK"
+
+# Verify actual user-selected SAF output, not merely the restore picker.
+python3 scripts/android-offline-document-export.py
