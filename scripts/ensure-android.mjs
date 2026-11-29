@@ -114,6 +114,20 @@ if (!activitySource.includes("FLAG_SECURE")) {
   writeFileSync(activityJava, activitySource);
 }
 
+// Capture only the original cloud backup attributes before applying
+// stricter local-only rules. This lets a later hosted build restore them.
+const localManifestStatePath = "android/.rasd-local-manifest-state.json";
+if (localOnly && !existsSync(localManifestStatePath)) {
+  const applicationTag = manifest.match(/<application\\b[^>]*>/)?.[0];
+  if (!applicationTag) throw new Error("Android application element missing");
+  const original = {};
+  for (const name of ["allowBackup", "fullBackupContent", "dataExtractionRules"]) {
+    const match = applicationTag.match(new RegExp('android:' + name + '\\\\s*=\\\\s*"([^"]*)"'));
+    original[name] = match ? match[1] : null;
+  }
+  writeFileSync(localManifestStatePath, JSON.stringify(original));
+}
+
 // Local financial data and recovery codes must never enter screenshots or
 // Recents snapshots, including the transition before onPause. Keep the
 // existing screenshot policy unchanged for the legacy hosted application.
@@ -377,11 +391,24 @@ if (!localOnly) {
   manifest = readFileSync(manifestPath, "utf8");
   manifest = manifest.replace(/^\s*<service\b[^>]*android:name="app\.lovable\.rasd\.local\.RasdPeriodicBackupJobService"[^>]*\/>\s*$/m, "");
   manifest = manifest.replace(/^\s*<!-- RASD_LOCAL_PERIODIC_BOOT_PERMISSION -->\s*<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"[^>]*\/>\s*$/m, "");
-  // Undo only the local-only backup exclusions written above; preserve any
-  // unrelated cloud manifest settings from the normal Capacitor scaffold.
-  manifest = manifest.replaceAll(' android:allowBackup="false"', "");
-  manifest = manifest.replaceAll(' android:fullBackupContent="@xml/rasd_no_backup"', "");
-  manifest = manifest.replaceAll(' android:dataExtractionRules="@xml/rasd_no_transfer"', "");
+  // Restore the exact cloud backup attributes captured before local-only
+  // generation, preserving any pre-existing hosted-app policy.
+  if (existsSync(localManifestStatePath)) {
+    const original = JSON.parse(readFileSync(localManifestStatePath, "utf8"));
+    manifest = manifest.replace(/<application\\b[^>]*>/, tag => {
+      for (const name of ["allowBackup", "fullBackupContent", "dataExtractionRules"]) {
+        tag = tag.replace(new RegExp('\\\\s+android:' + name + '\\\\s*=\\\\s*"[^"]*"'), "");
+        if (original[name] !== null)
+          tag = tag.replace("<application", '<application android:' + name + '="' + original[name] + '"');
+      }
+      return tag;
+    });
+    rmSync(localManifestStatePath, { force: true });
+  } else {
+    manifest = manifest.replaceAll(' android:allowBackup="false"', "");
+    manifest = manifest.replaceAll(' android:fullBackupContent="@xml/rasd_no_backup"', "");
+    manifest = manifest.replaceAll(' android:dataExtractionRules="@xml/rasd_no_transfer"', "");
+  }
   writeFileSync(manifestPath, manifest);
   for (const className of ["RasdPeriodicBackupSchedule.java", "RasdPeriodicBackupScheduler.java", "RasdPeriodicBackupJobService.java"]) {
     rmSync("android/app/src/main/java/app/lovable/rasd/local/" + className, { force: true });
