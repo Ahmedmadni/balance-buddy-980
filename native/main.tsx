@@ -616,10 +616,13 @@ function OfflineRasd() {
       const state = await configurePeriodicConsent(enabled, periodicInterval);
       if (lockEpoch.current !== epoch || opened.current !== session) return;
       setPeriodicConsent(state);
+      setPeriodicInterval(state.interval);
       setInfo(enabled
-        ? state.schedulerActive
-          ? "تم تفعيل النسخ الدوري على Android. سيُنشئ رصد نسخة مشفرة أولية ثم يتابع وفق الجدول الذي يسمح به النظام؛ التوقيت غير مضمون بالدقيقة."
-          : "حُفظت الموافقة لكن لم يؤكد Android تسجيل الجدولة؛ لم نعتبر النسخ الدوري نشطًا."
+        ? state.interval !== periodicInterval
+          ? "تعذر تغيير التواتر؛ أبقى Android الجدول السابق دون تغييره."
+          : state.schedulerActive
+            ? "تم تفعيل النسخ الدوري على Android. سيُنشئ رصد نسخة مشفرة أولية ثم يتابع وفق الجدول الذي يسمح به النظام؛ التوقيت غير مضمون بالدقيقة."
+            : "حُفظت الموافقة لكن لم يؤكد Android تسجيل الجدولة؛ لم نعتبر النسخ الدوري نشطًا."
         : "تم إيقاف النسخ الدوري وإلغاء المهام المجدولة. لم تُحذف النسخ الموجودة.");
     });
   }
