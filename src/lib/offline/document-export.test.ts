@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createVault, unlockWithPassword } from "./crypto";
-import { documentPayload, validateDocumentResult } from "./document-export";
+import { documentPayload, validateDocumentResult, validateFolderStatus } from "./document-export";
 
 describe("offline document export", () => {
   test("exports only encrypted envelope fields and preserves password unlock", async () => {
@@ -28,5 +28,14 @@ describe("offline document export", () => {
       {status:"success",bytes:100}]) {
       expect(() => validateDocumentResult(response,100)).toThrow();
     }
+  });
+});
+
+describe("persistent backup folder grant contract", () => {
+  test("distinguishes no selection, verified grant and revoked grant", () => {
+    for (const status of ["none", "granted", "revoked"] as const)
+      expect(validateFolderStatus({status})).toBe(status);
+    for (const value of [null, {}, {status:"cancelled"}, {status:"verified"}, {granted:true}])
+      expect(() => validateFolderStatus(value)).toThrow();
   });
 });
