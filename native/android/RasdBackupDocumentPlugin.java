@@ -31,8 +31,8 @@ public class RasdBackupDocumentPlugin extends Plugin {
     private static final int MAX_BYTES = 32 * 1024 * 1024;
     private final AtomicBoolean busy = new AtomicBoolean(false);
 
-    private static final String FOLDER_PREFS = "rasd_backup_folder_v1";
-    private static final String FOLDER_URI = "tree_uri";
+    static final String FOLDER_PREFS = "rasd_backup_folder_v1";
+    static final String FOLDER_URI = "tree_uri";
     private static final int TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
 
     private SharedPreferences folderPrefs() {
@@ -43,7 +43,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         return context.getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
     }
 
-    private static SharedPreferences.Editor resetPeriodicState(SharedPreferences.Editor editor) {
+    static SharedPreferences.Editor resetPeriodicState(SharedPreferences.Editor editor) {
         return editor.remove(RasdPeriodicBackupState.CONSENT_TREE)
                 .remove(RasdPeriodicBackupState.INTERVAL)
                 .remove(RasdPeriodicBackupState.LAST_ATTEMPT)
@@ -54,7 +54,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         return savedTree(getContext());
     }
 
-    private static Uri savedTree(Context context) {
+    static Uri savedTree(Context context) {
         String value = folderPrefs(context).getString(FOLDER_URI, null);
         return value == null ? null : Uri.parse(value);
     }
@@ -63,7 +63,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         return hasTreeGrant(getContext(), tree);
     }
 
-    private static boolean hasTreeGrant(Context context, Uri tree) {
+    static boolean hasTreeGrant(Context context, Uri tree) {
         if (tree == null || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)) return false;
         for (UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
             if (tree.equals(permission.getUri()) && permission.isReadPermission() && permission.isWritePermission()) return true;
@@ -107,14 +107,26 @@ public class RasdBackupDocumentPlugin extends Plugin {
         result.put("enabled", state.enabled && granted);
         result.put("interval", state.interval);
         result.put("folderGranted", granted);
-        result.put("schedulerActive", false);
+        result.put("schedulerActive", RasdPeriodicBackupScheduler.isPeriodicScheduled(context));
         return result;
     }
 
     @PluginMethod
     public void periodicStatus(PluginCall call) {
-        try { call.resolve(periodicResult(getContext())); }
-        catch (Exception ignored) { call.reject("تعذر قراءة إعدادات النسخ الدوري."); }
+        try {
+            Uri tree = savedTree();
+            RasdPeriodicBackupState state = RasdPeriodicBackupState.read(
+                    folderPrefs().getAll(), tree == null ? null : tree.toString());
+            if (state.enabled && hasTreeGrant(tree) && !RasdPeriodicBackupScheduler.isPeriodicScheduled(getContext())) {
+                if (!RasdPeriodicBackupScheduler.schedule(getContext(), state.interval)) {
+                    resetPeriodicState(folderPrefs().edit()).commit();
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
+                }
+            } else if (!state.enabled || !hasTreeGrant(tree)) {
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
+            }
+            call.resolve(periodicResult(getContext()));
+        } catch (Exception ignored) { call.reject("تعذر قراءة إعدادات النسخ الدوري."); }
     }
 
     @PluginMethod
@@ -141,10 +153,19 @@ public class RasdBackupDocumentPlugin extends Plugin {
                     throw new IllegalStateException();
                 if (!hasTreeGrant(tree)) {
                     if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
                     throw new IllegalStateException();
                 }
-            } else if (!resetPeriodicState(prefs.edit()).commit()) {
-                throw new IllegalStateException();
+                if (!RasdPeriodicBackupScheduler.schedule(getContext(), (String) interval)) {
+                    if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                    RasdPeriodicBackupScheduler.cancelAll(getContext());
+                    throw new IllegalStateException();
+                }
+            } else {
+                if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                // Cancel again after the consent write so an onStopJob callback
+                // cannot leave a persisted retry behind.
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
             }
             call.resolve(periodicResult(getContext()));
         } catch (Exception ignored) { call.reject("لم يكتمل حفظ إعدادات النسخ الدوري."); }
@@ -186,6 +207,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
             acquired = true;
             if (!hasTreeGrant(tree) || !resetPeriodicState(folderPrefs().edit()).putString(FOLDER_URI, tree.toString()).commit())
                 throw new IllegalStateException();
+            RasdPeriodicBackupScheduler.cancelAll(getContext());
             folderResult(call, "granted");
         } catch (Exception ignored) {
             if (acquired) {
@@ -205,10 +227,12 @@ public class RasdBackupDocumentPlugin extends Plugin {
     public void clearFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
         try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
-            // Disable periodic consent durably before releasing the external grant.
+            // Disable and cancel before releasing the external grant.
             if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
+            RasdPeriodicBackupScheduler.cancelAll(getContext());
             releaseTree(savedTree());
             if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
+            RasdPeriodicBackupScheduler.cancelAll(getContext());
             folderResult(call, "none");
         } catch (Exception ignored) { call.reject("لم يكتمل إلغاء إذن المجلد؛ أعد المحاولة."); }
         finally { busy.set(false); }
@@ -262,11 +286,24 @@ public class RasdBackupDocumentPlugin extends Plugin {
 
     // Shared native writer, deliberately independent of PluginCall and WebView.
     // Callers must own the backup operation reservation for the entire write.
-    private static int writeCommittedToFolder(Context context) throws Exception {
+    interface BackupCancellation { boolean cancelled(); }
+
+    private static void checkNotCancelled(BackupCancellation cancellation) throws Exception {
+        if (Thread.currentThread().isInterrupted() || (cancellation != null && cancellation.cancelled()))
+            throw new InterruptedException("Backup operation cancelled");
+    }
+
+    static int writeCommittedToFolder(Context context) throws Exception {
+        return writeCommittedToFolder(context, () -> false);
+    }
+
+    static int writeCommittedToFolder(Context context, BackupCancellation cancellation) throws Exception {
+        checkNotCancelled(cancellation);
         Uri tree = savedTree(context);
         if (!hasTreeGrant(context, tree)) throw new IllegalStateException();
         byte[] expected = RasdAtomicVaultPlugin.committedBackupSnapshot(context, MAX_BYTES);
         validateCommittedEnvelope(expected);
+        checkNotCancelled(cancellation);
         if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
         ContentResolver resolver = context.getContentResolver();
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
@@ -274,18 +311,31 @@ public class RasdBackupDocumentPlugin extends Plugin {
         Uri document = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name);
         if (document == null || !"content".equals(document.getScheme())
             || !tree.getAuthority().equals(document.getAuthority())) throw new IllegalStateException();
+        checkNotCancelled(cancellation);
         if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
-        writeAndVerify(resolver, document, expected);
+        writeAndVerify(resolver, document, expected, cancellation);
+        checkNotCancelled(cancellation);
         if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
         return expected.length;
     }
 
     private static void writeAndVerify(ContentResolver resolver, Uri uri, byte[] expected) throws Exception {
+        writeAndVerify(resolver, uri, expected, () -> false);
+    }
+
+    private static void writeAndVerify(ContentResolver resolver, Uri uri, byte[] expected,
+            BackupCancellation cancellation) throws Exception {
         try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
             if (out == null) throw new IllegalStateException();
-            out.write(expected);
+            for (int offset = 0; offset < expected.length; offset += 8192) {
+                checkNotCancelled(cancellation);
+                int length = Math.min(8192, expected.length - offset);
+                out.write(expected, offset, length);
+            }
+            checkNotCancelled(cancellation);
             out.flush();
         }
+        checkNotCancelled(cancellation);
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         long count = 0;
         try (InputStream in = resolver.openInputStream(uri)) {
@@ -293,11 +343,13 @@ public class RasdBackupDocumentPlugin extends Plugin {
             byte[] buffer = new byte[8192];
             int read;
             while ((read = in.read(buffer)) != -1) {
+                checkNotCancelled(cancellation);
                 count += read;
                 if (count > expected.length) throw new IllegalStateException();
                 digest.update(buffer, 0, read);
             }
         }
+        checkNotCancelled(cancellation);
         if (count != expected.length || !MessageDigest.isEqual(digest.digest(),
             MessageDigest.getInstance("SHA-256").digest(expected))) throw new IllegalStateException();
     }
