@@ -57,24 +57,36 @@ def restart_unlock():
     p.wait_text("1,234.56")
     backup_tab()
 
+def picker_button(ns, label, enabled=True):
+    return next((n for n in ns if p.visible(n) and n.get("class")=="android.widget.Button"
+                 and n.get("text","").casefold()==label.casefold()
+                 and (not enabled or n.get("enabled")=="true")),None)
+
 def choose_tree():
-    def roots(ns):
+    # API 35 may open internal storage directly, with a disabled uppercase
+    # USE THIS FOLDER button at its restricted root. Select a child first.
+    def location(ns):
+        item=p.find_text(ns,FOLDER)
+        if item is not None: return item
         for label in ("Show roots","Show navigation drawer","Open from"):
             node=p.find_text(ns,label)
             if node is not None: return node
         return None
-    p.tap(p.wait_for(roots,"SAF tree roots"))
-    model=p.shell("getprop","ro.product.model").strip()
-    def storage(ns):
-        for label in ("Internal shared storage","Internal storage",model):
-            if label:
-                node=p.find_text(ns,label)
-                if node is not None: return node
-        return None
-    p.tap(p.wait_for(storage,"internal storage root"))
-    p.tap_text(FOLDER)
-    p.tap_text("Use this folder")
-    p.tap_text("Allow")
+    item=p.wait_for(location,"SAF tree location")
+    if FOLDER not in item.get("text",""):
+        p.tap(item)
+        model=p.shell("getprop","ro.product.model").strip()
+        def storage(ns):
+            for label in ("Internal shared storage","Internal storage",model):
+                if label:
+                    node=p.find_text(ns,label)
+                    if node is not None: return node
+            return None
+        p.tap(p.wait_for(storage,"internal storage root"))
+        item=p.wait_for(lambda ns: p.find_text(ns,FOLDER),"synthetic backup folder")
+    p.tap(item)
+    p.tap(p.wait_for(lambda ns: picker_button(ns,"Use this folder"),"enabled folder selection"))
+    p.tap(p.wait_for(lambda ns: picker_button(ns,"Allow"),"explicit grant confirmation"))
 
 def main():
     assert os.environ.get("GITHUB_ACTIONS")=="true", "CI only"
@@ -86,7 +98,7 @@ def main():
     restart_unlock()
     central("اختيار مجلد النسخ",True)
     # Cancel first: no grant must appear.
-    p.wait_for(lambda ns: p.find_text(ns,"Use this folder"),"tree picker")
+    p.wait_for(lambda ns: picker_button(ns,"Use this folder",False),"tree picker")
     p.shell("input","keyevent","4")
     p.wait_text("اختيار مجلد النسخ")
     restart_unlock()
