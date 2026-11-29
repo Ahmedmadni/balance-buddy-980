@@ -173,9 +173,23 @@ public class RasdBackupDocumentPlugin extends Plugin {
                     throw new IllegalStateException();
                 }
                 if (!RasdPeriodicBackupScheduler.schedule(getContext(), (String) interval)) {
-                    // Keep consent and verified history. The returned state will
-                    // explicitly show schedulerActive=false; no backup is claimed.
+                    // If changing an already-active schedule failed, restore its
+                    // previous interval and verified timestamps before retrying it.
+                    if (old.enabled) {
+                        SharedPreferences.Editor rollback = prefs.edit()
+                                .putString(RasdPeriodicBackupState.CONSENT_TREE, tree.toString())
+                                .putString(RasdPeriodicBackupState.INTERVAL, old.interval);
+                        if (old.lastAttemptAt == null) rollback.remove(RasdPeriodicBackupState.LAST_ATTEMPT);
+                        else rollback.putLong(RasdPeriodicBackupState.LAST_ATTEMPT, old.lastAttemptAt);
+                        if (old.lastVerifiedAt == null) rollback.remove(RasdPeriodicBackupState.LAST_VERIFIED);
+                        else rollback.putLong(RasdPeriodicBackupState.LAST_VERIFIED, old.lastVerifiedAt);
+                        if (!rollback.commit()) throw new IllegalStateException();
+                        RasdPeriodicBackupScheduler.schedule(getContext(), old.interval);
+                    }
+                    // A first opt-in remains saved but visibly inactive so the
+                    // user can retry; no backup is claimed until a job is registered.
                     RasdPeriodicBackupScheduler.cancelAll(getContext());
+                    if (old.enabled) RasdPeriodicBackupScheduler.schedule(getContext(), old.interval);
                 }
             } else {
                 if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
