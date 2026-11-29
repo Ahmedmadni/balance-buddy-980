@@ -96,8 +96,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
         } catch (Exception ignored) { call.reject("تعذر التحقق من إذن مجلد النسخ."); }
     }
 
-    // Consent is persisted separately from the actual scheduler. This stage
-    // exposes no background job and never writes a backup automatically.
+    // Consent metadata and the actual persisted Android schedule are reported separately.
     private static JSObject periodicResult(Context context) {
         Uri tree = savedTree(context);
         boolean granted = hasTreeGrant(context, tree);
@@ -120,10 +119,8 @@ public class RasdBackupDocumentPlugin extends Plugin {
             RasdPeriodicBackupState state = RasdPeriodicBackupState.read(
                     folderPrefs().getAll(), tree == null ? null : tree.toString());
             if (state.enabled && hasTreeGrant(tree) && !RasdPeriodicBackupScheduler.isPeriodicScheduled(getContext())) {
-                if (!RasdPeriodicBackupScheduler.schedule(getContext(), state.interval)) {
-                    resetPeriodicState(folderPrefs().edit()).commit();
-                    RasdPeriodicBackupScheduler.cancelAll(getContext());
-                }
+                // Keep explicit consent if Android temporarily refuses scheduling.
+                // The UI reports the inactive scheduler and may retry on demand.
             } else if (!hasTreeGrant(tree)) {
                 resetPeriodicState(folderPrefs().edit()).commit();
                 RasdPeriodicBackupScheduler.cancelAll(getContext());
@@ -176,9 +173,9 @@ public class RasdBackupDocumentPlugin extends Plugin {
                     throw new IllegalStateException();
                 }
                 if (!RasdPeriodicBackupScheduler.schedule(getContext(), (String) interval)) {
-                    if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                    // Keep consent and verified history. The returned state will
+                    // explicitly show schedulerActive=false; no backup is claimed.
                     RasdPeriodicBackupScheduler.cancelAll(getContext());
-                    throw new IllegalStateException();
                 }
             } else {
                 if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
