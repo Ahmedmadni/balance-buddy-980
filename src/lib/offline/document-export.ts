@@ -126,7 +126,7 @@ export async function configurePeriodicConsent(enabled: boolean, interval: "dail
   if (typeof enabled !== "boolean" || (interval !== "daily" && interval !== "weekly"))
     throw new Error("إعدادات النسخ الدوري غير صالحة.");
   const state = validatePeriodicConsent(await bridge.configurePeriodic({ enabled, interval }));
-  if (state.enabled !== enabled || (enabled && (state.interval !== interval || !state.schedulerActive)) || (!enabled && state.schedulerActive))
+  if (state.enabled !== enabled || (enabled && state.interval !== interval) || (!enabled && state.schedulerActive))
     throw new Error("لم يؤكد Android حفظ الإعداد المطلوب.");
   return state;
 }
