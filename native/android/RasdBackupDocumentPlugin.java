@@ -36,17 +36,29 @@ public class RasdBackupDocumentPlugin extends Plugin {
     private static final int TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
 
     private SharedPreferences folderPrefs() {
-        return getContext().getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
+        return folderPrefs(getContext());
+    }
+
+    private static SharedPreferences folderPrefs(Context context) {
+        return context.getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
     }
 
     private Uri savedTree() {
-        String value = folderPrefs().getString(FOLDER_URI, null);
+        return savedTree(getContext());
+    }
+
+    private static Uri savedTree(Context context) {
+        String value = folderPrefs(context).getString(FOLDER_URI, null);
         return value == null ? null : Uri.parse(value);
     }
 
     private boolean hasTreeGrant(Uri tree) {
+        return hasTreeGrant(getContext(), tree);
+    }
+
+    private static boolean hasTreeGrant(Context context, Uri tree) {
         if (tree == null || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)) return false;
-        for (UriPermission permission : getContext().getContentResolver().getPersistedUriPermissions()) {
+        for (UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) {
             if (tree.equals(permission.getUri()) && permission.isReadPermission() && permission.isWritePermission()) return true;
         }
         return false;
@@ -168,28 +180,35 @@ public class RasdBackupDocumentPlugin extends Plugin {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
         new Thread(() -> {
             try {
-                Uri tree = savedTree();
-                if (!hasTreeGrant(tree)) throw new IllegalStateException();
-                byte[] expected = RasdAtomicVaultPlugin.committedBackupSnapshot(getContext(), MAX_BYTES);
-                validateCommittedEnvelope(expected);
-                if (!tree.equals(savedTree()) || !hasTreeGrant(tree)) throw new IllegalStateException();
-                ContentResolver resolver = getContext().getContentResolver();
-                Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-                String name = "rasd-folder-" + UUID.randomUUID() + ".rasd";
-                Uri document = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name);
-                if (document == null || !"content".equals(document.getScheme())
-                    || !tree.getAuthority().equals(document.getAuthority())) throw new IllegalStateException();
-                if (!tree.equals(savedTree()) || !hasTreeGrant(tree)) throw new IllegalStateException();
-                writeAndVerify(resolver, document, expected);
-                if (!tree.equals(savedTree()) || !hasTreeGrant(tree)) throw new IllegalStateException();
+                int bytes = writeCommittedToFolder(getContext());
                 JSObject response = new JSObject();
                 response.put("status", "verified");
-                response.put("bytes", expected.length);
+                response.put("bytes", bytes);
                 call.resolve(response);
             } catch (Exception ignored) {
                 call.reject("لم يكتمل حفظ النسخة في المجلد أو التحقق منها. لا تعتمد الملف الناتج؛ الخزنة الأصلية لم تتغير.");
             } finally { busy.set(false); }
         }, "rasd-folder-export").start();
+    }
+
+    // Shared native writer, deliberately independent of PluginCall and WebView.
+    // Callers must own the backup operation reservation for the entire write.
+    private static int writeCommittedToFolder(Context context) throws Exception {
+        Uri tree = savedTree(context);
+        if (!hasTreeGrant(context, tree)) throw new IllegalStateException();
+        byte[] expected = RasdAtomicVaultPlugin.committedBackupSnapshot(context, MAX_BYTES);
+        validateCommittedEnvelope(expected);
+        if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
+        ContentResolver resolver = context.getContentResolver();
+        Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String name = "rasd-folder-" + UUID.randomUUID() + ".rasd";
+        Uri document = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name);
+        if (document == null || !"content".equals(document.getScheme())
+            || !tree.getAuthority().equals(document.getAuthority())) throw new IllegalStateException();
+        if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
+        writeAndVerify(resolver, document, expected);
+        if (!tree.equals(savedTree(context)) || !hasTreeGrant(context, tree)) throw new IllegalStateException();
+        return expected.length;
     }
 
     private static void writeAndVerify(ContentResolver resolver, Uri uri, byte[] expected) throws Exception {
