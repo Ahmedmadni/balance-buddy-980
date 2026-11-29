@@ -35,7 +35,7 @@ final class RasdPeriodicBackupState {
             return new RasdPeriodicBackupState(false, "daily", null, null);
         Long lastAttempt = (Long) attempt;
         Long lastVerified = (Long) verified;
-        if (lastVerified != null && (lastAttempt == null || lastVerified > lastAttempt))
+        if (lastVerified != null && lastAttempt == null)
             return new RasdPeriodicBackupState(false, "daily", null, null);
         return new RasdPeriodicBackupState(true, (String) interval, lastAttempt, lastVerified);
     }
