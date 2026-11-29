@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise real SAF tree grant on a disposable offline CI emulator."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -107,12 +108,38 @@ def main():
     p.wait_text("إذن المجلد محفوظ")
     restart_unlock()
     central("إذن المجلد محفوظ")
+    def files():
+        return {name for name in p.shell("ls","-1","/sdcard/"+FOLDER).splitlines()
+                if re.fullmatch(r"rasd-folder-[a-f0-9-]+\.rasd",name)}
+    original=files()
+    outputs={}
+    for _ in range(2):
+        central("حفظ نسخة في المجلد الآن",True)
+        def saved_file(ns):
+            names=files()-original-set(outputs)
+            if len(names)!=1: return None
+            name=next(iter(names))
+            raw=p.adb("exec-out","cat","/sdcard/"+FOLDER+"/"+name)
+            try:
+                if json.loads(raw)!=json.loads(saved): return None
+            except json.JSONDecodeError:
+                return None
+            button=p.find_text(ns,"حفظ نسخة في المجلد الآن")
+            if button is None or button.get("enabled")!="true": return None
+            return name,raw
+        name,raw=p.wait_for(saved_file,"new verified encrypted folder copy")
+        assert p.WALLET not in raw and p.PASS not in raw
+        outputs[name]=raw
+    assert len(outputs)==2 and files()==original|set(outputs)
     central("إلغاء إذن مجلد النسخ",True)
     p.wait_text("لم يُحدد مجلد")
     restart_unlock()
     central("لم يُحدد مجلد")
     assert p.shell("cat",SENTINEL).strip()=="rasd-synthetic-folder-sentinel", "Revocation changed existing document"
+    for name,raw in outputs.items():
+        assert p.adb("exec-out","cat","/sdcard/"+FOLDER+"/"+name)==raw, "Revocation changed backup"
     assert p.envelope()==saved,"Folder management changed the vault"
+    print("PASS: two distinct native committed snapshots written to granted SAF tree and preserved after revocation.")
     print("PASS: SAF tree selection, grant persistence after restart, cancellation and revocation without deleting existing files.")
 
 if __name__=="__main__":
