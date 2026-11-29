@@ -21,6 +21,7 @@ import {
   type DeviceUnlockProbe,
 } from "../src/lib/offline/device-unlock";
 import { AppPatternGrid } from "./AppPatternGrid";
+import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import {
   enrollAppLock, removeAppLock, unlockAppLock, probeAppLock, invalidateAppLocks,
   supportsAppLockPlatform, validAppCredential, type AppLockMethod, type AppLockProbe,
@@ -87,6 +88,7 @@ function OfflineRasd() {
   const [recoveryConfirmed, setRecoveryConfirmed] = useState(false);
   const [recoveryCandidates, setRecoveryCandidates] = useState<VaultCandidate[]>([]);
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
+  const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
   const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
@@ -118,10 +120,13 @@ function OfflineRasd() {
 
   const lock = useCallback(() => {
     lockEpoch.current++;
+    recoveryRevision.current++;
     clearAppLockForm();
     clearImport();
     setVerify(""); setRecoveryInput(""); setImportPassword(""); setImportConfirm(""); setCurrentMaster(""); setDeviceMaster("");
-    setName(""); setAmount(""); setNote("");
+    setName(""); setAmount(""); setNote(""); setWallet("");
+    setKind("expense"); setDirection("owed_to_me"); setDate(today()); setDueDate("");
+    setInfo(""); setError("");
     opened.current?.keyBytes.fill(0);
     opened.current = null;
     verifiedCandidate.current?.value.keyBytes.fill(0);
@@ -218,6 +223,7 @@ function OfflineRasd() {
     setTab("home");
   }
   function setRecoveryChoice(source: VaultFileName) {
+    recoveryRevision.current++;
     verifiedCandidate.current?.value.keyBytes.fill(0);
     verifiedCandidate.current = null;
     setVerifiedSummary(null);
@@ -229,7 +235,7 @@ function OfflineRasd() {
 
   function checkRecoveryCandidate() {
     void action(async () => {
-      const epoch=lockEpoch.current;
+      const epoch=lockEpoch.current, revision=recoveryRevision.current;
       const picked = recoveryCandidates.find(c => c.source === recoverySource);
       if (!picked) throw new Error("اختر ملفًا موجودًا للاسترداد.");
       if (verifiedCandidate.current) verifiedCandidate.current.value.keyBytes.fill(0);
@@ -238,7 +244,9 @@ function OfflineRasd() {
       const unlocked = recoveryInput.trim().startsWith("RSD-")
         ? await unlockWithRecoveryCode(picked.file, recoveryInput.trim())
         : await unlockWithPassword(picked.file, password);
-      if (lockEpoch.current !== epoch) { unlocked.keyBytes.fill(0); throw new Error("انتهت جلسة فحص الاسترداد."); }
+      requireCurrentDecryption(unlocked,
+        () => lockEpoch.current === epoch && recoveryRevision.current === revision,
+        "انتهت جلسة فحص الاسترداد.");
       verifiedCandidate.current = { source: picked.source, file: picked.file, value: unlocked };
       setVerifiedSummary({
         wallets: unlocked.ledger.wallets.length,
@@ -257,8 +265,8 @@ function OfflineRasd() {
       const verified = verifiedCandidate.current;
       if (!verified || recoveryDecision.trim() !== "اعتماد")
         throw new Error("افحص النسخة واكتب «اعتماد» لتأكيد استعادتها.");
-      const epoch=lockEpoch.current;
-      const authorized=()=>lockEpoch.current===epoch && verifiedCandidate.current===verified;
+      const epoch=lockEpoch.current, revision=recoveryRevision.current;
+      const authorized=()=>lockEpoch.current===epoch && recoveryRevision.current===revision && verifiedCandidate.current===verified;
       // Check identity and session before entering the serialized durable write.
       await revokeLocalShortcuts();
       await recoverDeviceVault(verified.source, verified.file, authorized);
@@ -328,10 +336,9 @@ function OfflineRasd() {
     });
   }
   function adoptIfCurrent(snapshot: RasdVaultFile, value: OpenedVault, epoch: number) {
-    if (lockEpoch.current !== epoch || fileRef.current !== snapshot) {
-      value.keyBytes.fill(0);
-      throw new Error("انتهت محاولة الفتح؛ أعد المحاولة.");
-    }
+    requireCurrentDecryption(value,
+      () => lockEpoch.current === epoch && fileRef.current === snapshot,
+      "انتهت محاولة الفتح؛ أعد المحاولة.");
     adopt(snapshot,value);
   }
   function unlock() {
@@ -592,7 +599,7 @@ function OfflineRasd() {
         <div className="centered"><ShieldCheck size={32}/><h1>استرداد حفظ غير مكتمل</h1></div>
         <p>تعثر آخر حفظ على الجهاز. توجد ملفات مشفرة يمكن فحصها، لكن لن يعتمد رصد أي ملف تلقائيًا؛ قد تختلف الأرصدة والعمليات بين النسخ.</p>
         <Field label="اختر الملف الذي تريد فحصه">
-          <select value={recoverySource} onChange={e=>setRecoveryChoice(e.target.value as VaultFileName)}>
+          <select disabled={busy} value={recoverySource} onChange={e=>setRecoveryChoice(e.target.value as VaultFileName)}>
             {recoveryCandidates.map(c=><option key={c.source} value={c.source}>{
               c.source==="pending"?"الملف المؤقت — ربما يحوي أحدث عملية":
               c.source==="previous"?"نسخة الأمان السابقة — ربما أقدم من آخر عملية":
@@ -604,7 +611,7 @@ function OfflineRasd() {
           <input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/>
         </Field>
         <Field label="أو رمز الاسترداد (اختياري بدل كلمة المرور)">
-          <input dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/>
+          <input type="password" autoComplete="off" dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/>
         </Field>
         <button className="secondary full" disabled={busy} onClick={checkRecoveryCandidate}>فحص وفك تشفير النسخة المحددة</button>
         {!!verifiedSummary && <>
@@ -655,7 +662,7 @@ function OfflineRasd() {
           </section>}
           <details><summary>نسيت كلمة المرور؟ استخدم رمز الاسترداد</summary>
             <p>الاسم وتاريخ الميلاد وأسئلة الأقارب ليست بديلًا آمنًا للمفتاح السري.</p>
-            <Field label="رمز الاسترداد"><input dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/></Field>
+            <Field label="رمز الاسترداد"><input type="password" autoComplete="off" dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/></Field>
             <Field label="كلمة مرور جديدة (12 حرفًا على الأقل)"><input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></Field>
             <Field label="تأكيد الجديدة"><input type="password" value={verify} onChange={e=>setVerify(e.target.value)}/></Field>
             <button className="secondary full" disabled={busy} onClick={recover}><KeyRound size={18}/> استرداد وتغيير كلمة المرور</button>
