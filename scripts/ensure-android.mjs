@@ -314,6 +314,11 @@ if (localOnly) {
 
 // User-selected document export belongs only to the independent local APK.
 if (localOnly) {
+  // Native schedule policy is packaged only in the isolated APK. It has
+  // no worker registration or automatic consent in this preparatory batch.
+  const policySource = readFileSync("native/android/RasdPeriodicBackupPolicy.java", "utf8");
+  if (!policySource.startsWith("package " + nativePackage + ";")) throw new Error("Backup policy package mismatch");
+  writeFileSync("android/app/src/main/java/" + javaPackagePath + "/RasdPeriodicBackupPolicy.java", policySource);
   const pluginPath = "android/app/src/main/java/" + javaPackagePath + "/RasdBackupDocumentPlugin.java";
   const source = readFileSync("native/android/RasdBackupDocumentPlugin.java", "utf8");
   if (!source.startsWith("package " + nativePackage + ";")) throw new Error("Backup document package mismatch");

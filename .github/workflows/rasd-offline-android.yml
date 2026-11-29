@@ -44,6 +44,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Test native periodic backup decision policy
+        run: |
+          set -euo pipefail
+          OUT=$(mktemp -d)
+          trap 'rm -rf "$OUT"' EXIT
+          javac -d "$OUT" native/android/RasdPeriodicBackupPolicy.java native/tests/RasdPeriodicBackupPolicyTest.java
+          java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupPolicyTest
       - name: Install locked dependencies with Sharp fallback
         run: bash scripts/ci-install-with-sharp-fallback.sh
       - name: Build isolated local-only Android APK
