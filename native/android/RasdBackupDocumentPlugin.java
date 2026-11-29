@@ -108,6 +108,8 @@ public class RasdBackupDocumentPlugin extends Plugin {
         result.put("interval", state.interval);
         result.put("folderGranted", granted);
         result.put("schedulerActive", RasdPeriodicBackupScheduler.isPeriodicScheduled(context));
+        result.put("lastAttemptAt", state.lastAttemptAt == null ? org.json.JSONObject.NULL : state.lastAttemptAt);
+        result.put("lastVerifiedAt", state.lastVerifiedAt == null ? org.json.JSONObject.NULL : state.lastVerifiedAt);
         return result;
     }
 
@@ -122,7 +124,10 @@ public class RasdBackupDocumentPlugin extends Plugin {
                     resetPeriodicState(folderPrefs().edit()).commit();
                     RasdPeriodicBackupScheduler.cancelAll(getContext());
                 }
-            } else if (!state.enabled || !hasTreeGrant(tree)) {
+            } else if (!hasTreeGrant(tree)) {
+                resetPeriodicState(folderPrefs().edit()).commit();
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
+            } else if (!state.enabled) {
                 RasdPeriodicBackupScheduler.cancelAll(getContext());
             }
             call.resolve(periodicResult(getContext()));
@@ -139,6 +144,20 @@ public class RasdBackupDocumentPlugin extends Plugin {
             call.reject("إعدادات النسخ الدوري غير صالحة."); return;
         }
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
+        // Disabling only changes consent metadata and cancels jobs. Do it even
+        // if a worker currently owns the snapshot reservation; its cancellation
+        // checkpoint observes the cleared consent before continuing its write.
+        if (!(Boolean) enabled) {
+            try {
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
+                if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
+                RasdPeriodicBackupScheduler.cancelAll(getContext());
+                call.resolve(periodicResult(getContext()));
+            } catch (Exception ignored) {
+                call.reject("لم يكتمل إيقاف النسخ الدوري؛ أعد المحاولة.");
+            } finally { busy.set(false); }
+            return;
+        }
         try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
             SharedPreferences prefs = folderPrefs();
             Uri tree = savedTree();
@@ -226,6 +245,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
     @PluginMethod
     public void clearFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
+        RasdPeriodicBackupScheduler.cancelAll(getContext());
         try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
             // Disable and cancel before releasing the external grant.
             if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
