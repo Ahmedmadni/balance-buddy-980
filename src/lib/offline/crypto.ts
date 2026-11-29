@@ -36,7 +36,11 @@ const importAes = (raw: Uint8Array) => crypto.subtle.importKey(
   "raw", raw as BufferSource, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]
 );
 async function keyFromPassword(password: string, salt: Uint8Array, iterations = KDF_ITERATIONS) {
-  const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]);
+  const passwordBytes = encoder.encode(password);
+  let material: CryptoKey;
+  try {
+    material = await crypto.subtle.importKey("raw", passwordBytes, "PBKDF2", false, ["deriveKey"]);
+  } finally { passwordBytes.fill(0); }
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
     material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
@@ -70,32 +74,52 @@ export function parseVaultFile(source: string): RasdVaultFile {
     throw new Error("صيغة نسخة رصد غير مدعومة أو غير مكتملة.");
   return data as RasdVaultFile;
 }
+// This function owns keyBytes. Transfer ownership only after authentication
+// and ledger validation; otherwise erase the failed result.
 async function decryptLedger(file: RasdVaultFile, keyBytes: Uint8Array): Promise<OpenedVault> {
-  if (keyBytes.length !== 32) throw new Error("مفتاح الخزنة غير صالح.");
+  let plain: Uint8Array | undefined;
+  let opened = false;
   try {
-    const plain = await decrypt(await importAes(keyBytes), file.vault);
-    return { keyBytes, ledger: validateLedger(JSON.parse(decoder.decode(plain))) };
+    if (keyBytes.length !== 32) throw new Error("مفتاح الخزنة غير صالح.");
+    plain = await decrypt(await importAes(keyBytes), file.vault);
+    const ledger = validateLedger(JSON.parse(decoder.decode(plain)));
+    opened = true;
+    return { keyBytes, ledger };
   } catch {
     throw new Error("تعذر فك تشفير بيانات رصد أو التحقق من سلامتها.");
+  } finally {
+    plain?.fill(0);
+    if (!opened) keyBytes.fill(0);
   }
 }
 export async function createVault(password: string): Promise<CreatedVault> {
   if (password.length < MIN_PASSWORD_LENGTH) throw new Error("كلمة المرور الرئيسية يجب أن تحتوي 12 حرفًا على الأقل.");
   const keyBytes = randomBytes(32), salt = randomBytes(16), recoverySecret = randomBytes(32);
-  const passwordKey = await keyFromPassword(password, salt);
-  const passwordWrapped = await encrypt(passwordKey, keyBytes);
-  const recoveryWrapped = await encrypt(await importAes(recoverySecret), keyBytes);
-  const ledger = emptyLedger();
-  const encrypted = await encrypt(await importAes(keyBytes), encoder.encode(JSON.stringify(ledger)));
-  return {
-    keyBytes, ledger,
-    recoveryCode: "RSD-" + encode64(recoverySecret),
-    file: {
-      format: "rasd-android-local-v1", version: 1, createdAt: new Date().toISOString(),
-      password: { salt: encode64(salt), iterations: KDF_ITERATIONS, wrappedKey: passwordWrapped },
-      recovery: recoveryWrapped, vault: encrypted,
-    },
-  };
+  let created = false;
+  let plain: Uint8Array | undefined;
+  try {
+    const passwordKey = await keyFromPassword(password, salt);
+    const passwordWrapped = await encrypt(passwordKey, keyBytes);
+    const recoveryWrapped = await encrypt(await importAes(recoverySecret), keyBytes);
+    const ledger = emptyLedger();
+    plain = encoder.encode(JSON.stringify(ledger));
+    const encrypted = await encrypt(await importAes(keyBytes), plain);
+    const result: CreatedVault = {
+      keyBytes, ledger,
+      recoveryCode: "RSD-" + encode64(recoverySecret),
+      file: {
+        format: "rasd-android-local-v1", version: 1, createdAt: new Date().toISOString(),
+        password: { salt: encode64(salt), iterations: KDF_ITERATIONS, wrappedKey: passwordWrapped },
+        recovery: recoveryWrapped, vault: encrypted,
+      },
+    };
+    created = true;
+    return result;
+  } finally {
+    recoverySecret.fill(0);
+    plain?.fill(0);
+    if (!created) keyBytes.fill(0);
+  }
 }
 /**
  * Only call after Android Keystore's authenticated CryptoObject returned this
@@ -112,20 +136,24 @@ export async function unlockWithDeviceKey(
 export async function unlockWithPassword(file: RasdVaultFile, password: string): Promise<OpenedVault> {
   try {
     const key = await keyFromPassword(password, decode64(file.password.salt), file.password.iterations);
-    return decryptLedger(file, await decrypt(key, file.password.wrappedKey));
+    return await decryptLedger(file, await decrypt(key, file.password.wrappedKey));
   } catch { throw new Error("كلمة المرور غير صحيحة أو بيانات الخزنة تالفة."); }
 }
 export async function unlockWithRecoveryCode(file: RasdVaultFile, code: string): Promise<OpenedVault> {
+  let raw: Uint8Array | undefined;
   try {
     if (!code.startsWith("RSD-")) throw Error("invalid prefix");
-    const raw = decode64(code.slice(4));
+    raw = decode64(code.slice(4));
     if (raw.length !== 32) throw Error("invalid length");
-    return decryptLedger(file, await decrypt(await importAes(raw), file.recovery));
+    return await decryptLedger(file, await decrypt(await importAes(raw), file.recovery));
   } catch { throw new Error("رمز الاسترداد غير صحيح أو النسخة تالفة."); }
+  finally { raw?.fill(0); }
 }
 export async function sealVault(file: RasdVaultFile, keyBytes: Uint8Array, ledger: LocalLedger): Promise<RasdVaultFile> {
   validateLedger(ledger);
-  return { ...file, vault: await encrypt(await importAes(keyBytes), encoder.encode(JSON.stringify(ledger))) };
+  const plain = encoder.encode(JSON.stringify(ledger));
+  try { return { ...file, vault: await encrypt(await importAes(keyBytes), plain) }; }
+  finally { plain.fill(0); }
 }
 export async function setNewPassword(file: RasdVaultFile, keyBytes: Uint8Array, password: string): Promise<RasdVaultFile> {
   if (password.length < MIN_PASSWORD_LENGTH) throw new Error("كلمة المرور الجديدة يجب أن تحتوي 12 حرفًا على الأقل.");
