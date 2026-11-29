@@ -319,6 +319,9 @@ if (localOnly) {
   const operationSource = readFileSync("native/android/RasdBackupOperation.java", "utf8");
   if (!operationSource.startsWith("package " + nativePackage + ";")) throw new Error("Backup operation package mismatch");
   writeFileSync("android/app/src/main/java/" + javaPackagePath + "/RasdBackupOperation.java", operationSource);
+  const stateSource = readFileSync("native/android/RasdPeriodicBackupState.java", "utf8");
+  if (!stateSource.startsWith("package " + nativePackage + ";")) throw new Error("Backup state package mismatch");
+  writeFileSync("android/app/src/main/java/" + javaPackagePath + "/RasdPeriodicBackupState.java", stateSource);
   const policySource = readFileSync("native/android/RasdPeriodicBackupPolicy.java", "utf8");
   if (!policySource.startsWith("package " + nativePackage + ";")) throw new Error("Backup policy package mismatch");
   writeFileSync("android/app/src/main/java/" + javaPackagePath + "/RasdPeriodicBackupPolicy.java", policySource);
