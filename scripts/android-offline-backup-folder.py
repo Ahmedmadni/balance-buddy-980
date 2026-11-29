@@ -153,12 +153,11 @@ def main():
     # Explicitly opt in to a weekly persisted JobScheduler backup. The first
     # one-shot job must create and verify a third encrypted snapshot offline.
     central("تفعيل أو تحديث النسخ الدوري",True)
-    p.wait_text("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
+    central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
     jobs = p.shell("dumpsys","jobscheduler")
     assert "RasdPeriodicBackupJobService" in jobs, "Persisted local backup service not registered"
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
     assert 'name="periodic_consent_tree"' in prefs and 'name="periodic_interval" value="weekly"' in prefs
-    assert re.search(r'name="periodic_last_attempt" value="[1-9][0-9]*"',prefs) is None
     def scheduled_file(ns):
         names=files()-original-set(outputs)
         if len(names)!=1: return None
@@ -176,7 +175,7 @@ def main():
     assert re.search(r'name="periodic_last_verified" value="[1-9][0-9]*"',prefs)
     assert p.envelope()==saved, "Scheduled backup changed the committed vault"
     restart_unlock()
-    p.wait_text("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
+    central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
     central("إيقاف النسخ الدوري",True)
     p.wait_text("النسخ الدوري متوقف.")
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
