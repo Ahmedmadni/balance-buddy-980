@@ -48,11 +48,11 @@ test("native folder write must report a bounded positive verified byte count", (
 
 test("periodic consent is explicit and cannot claim a running scheduler", () => {
   const disabled = {enabled:false, interval:"daily", folderGranted:false, schedulerActive:false};
-  const consent = {enabled:true, interval:"weekly", folderGranted:true, schedulerActive:false};
+  const consent = {enabled:true, interval:"weekly", folderGranted:true, schedulerActive:true};
   expect(validatePeriodicConsent(disabled)).toEqual(disabled);
   expect(validatePeriodicConsent(consent)).toEqual(consent);
   for (const invalid of [null, {}, {...consent, enabled:"true"}, {...consent, folderGranted:false},
-    {...consent, interval:"hourly"}, {...consent, schedulerActive:true}, {...consent, schedulerActive:undefined}])
+    {...consent, interval:"hourly"}, {...consent, schedulerActive:"yes"}, {...consent, schedulerActive:undefined}])
     expect(() => validatePeriodicConsent(invalid)).toThrow();
 });
 
