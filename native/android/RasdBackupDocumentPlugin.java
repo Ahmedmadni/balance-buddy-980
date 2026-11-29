@@ -96,6 +96,61 @@ public class RasdBackupDocumentPlugin extends Plugin {
         } catch (Exception ignored) { call.reject("تعذر التحقق من إذن مجلد النسخ."); }
     }
 
+    // Consent is persisted separately from the actual scheduler. This stage
+    // exposes no background job and never writes a backup automatically.
+    private static JSObject periodicResult(Context context) {
+        Uri tree = savedTree(context);
+        boolean granted = hasTreeGrant(context, tree);
+        RasdPeriodicBackupState state = RasdPeriodicBackupState.read(
+                folderPrefs(context).getAll(), tree == null ? null : tree.toString());
+        JSObject result = new JSObject();
+        result.put("enabled", state.enabled && granted);
+        result.put("interval", state.interval);
+        result.put("folderGranted", granted);
+        result.put("schedulerActive", false);
+        return result;
+    }
+
+    @PluginMethod
+    public void periodicStatus(PluginCall call) {
+        try { call.resolve(periodicResult(getContext())); }
+        catch (Exception ignored) { call.reject("تعذر قراءة إعدادات النسخ الدوري."); }
+    }
+
+    @PluginMethod
+    public void configurePeriodic(PluginCall call) {
+        // Only explicit booleans and supported intervals; no default opt-in.
+        Object enabled = call.getData().opt("enabled");
+        Object interval = call.getData().opt("interval");
+        if (!(enabled instanceof Boolean) ||
+                !("daily".equals(interval) || "weekly".equals(interval))) {
+            call.reject("إعدادات النسخ الدوري غير صالحة."); return;
+        }
+        if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
+        try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
+            SharedPreferences prefs = folderPrefs();
+            Uri tree = savedTree();
+            if ((Boolean) enabled) {
+                if (!hasTreeGrant(tree)) throw new IllegalStateException();
+                RasdPeriodicBackupState old = RasdPeriodicBackupState.read(prefs.getAll(), tree.toString());
+                SharedPreferences.Editor editor = prefs.edit();
+                if (!old.enabled) resetPeriodicState(editor);
+                // Changing frequency preserves verified history for this exact tree.
+                if (!editor.putString(RasdPeriodicBackupState.CONSENT_TREE, tree.toString())
+                        .putString(RasdPeriodicBackupState.INTERVAL, (String) interval).commit())
+                    throw new IllegalStateException();
+                if (!hasTreeGrant(tree)) {
+                    if (!resetPeriodicState(prefs.edit()).commit()) throw new IllegalStateException();
+                    throw new IllegalStateException();
+                }
+            } else if (!resetPeriodicState(prefs.edit()).commit()) {
+                throw new IllegalStateException();
+            }
+            call.resolve(periodicResult(getContext()));
+        } catch (Exception ignored) { call.reject("لم يكتمل حفظ إعدادات النسخ الدوري."); }
+        finally { busy.set(false); }
+    }
+
     @PluginMethod
     public void chooseFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }

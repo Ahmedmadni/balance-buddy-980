@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createVault, unlockWithPassword } from "./crypto";
-import { documentPayload, validateDocumentResult, validateFolderStatus, validateFolderWrite } from "./document-export";
+import { documentPayload, validateDocumentResult, validateFolderStatus, validateFolderWrite, validatePeriodicConsent, getPeriodicConsent, configurePeriodicConsent } from "./document-export";
 
 describe("offline document export", () => {
   test("exports only encrypted envelope fields and preserves password unlock", async () => {
@@ -44,4 +44,19 @@ test("native folder write must report a bounded positive verified byte count", (
   expect(validateFolderWrite({status:"verified",bytes:123})).toBe(123);
   for (const result of [null, {status:"cancelled"}, {status:"verified"}, {status:"verified",bytes:0}, {status:"verified",bytes:1.5}, {status:"verified",bytes:33554433}])
     expect(()=>validateFolderWrite(result)).toThrow();
+});
+
+test("periodic consent is explicit and cannot claim a running scheduler", () => {
+  const disabled = {enabled:false, interval:"daily", folderGranted:false, schedulerActive:false};
+  const consent = {enabled:true, interval:"weekly", folderGranted:true, schedulerActive:false};
+  expect(validatePeriodicConsent(disabled)).toEqual(disabled);
+  expect(validatePeriodicConsent(consent)).toEqual(consent);
+  for (const invalid of [null, {}, {...consent, enabled:"true"}, {...consent, folderGranted:false},
+    {...consent, interval:"hourly"}, {...consent, schedulerActive:true}, {...consent, schedulerActive:undefined}])
+    expect(() => validatePeriodicConsent(invalid)).toThrow();
+});
+
+test("browser cannot configure native periodic consent", async () => {
+  await expect(getPeriodicConsent()).rejects.toThrow();
+  await expect(configurePeriodicConsent(true, "weekly")).rejects.toThrow();
 });
