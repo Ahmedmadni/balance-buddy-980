@@ -156,6 +156,10 @@ def main():
     central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
     jobs = p.shell("dumpsys","jobscheduler")
     assert "RasdPeriodicBackupJobService" in jobs, "Persisted local backup service not registered"
+    # Dispatch the real persisted initial JobScheduler ID deterministically;
+    # this still executes the registered JobService, not a direct writer call.
+    initial_job_id = str(int("52415345",16))
+    p.shell("cmd","jobscheduler","run","-f",p.APP,initial_job_id)
     prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
     assert 'name="periodic_consent_tree"' in prefs and 'name="periodic_interval">weekly</string>' in prefs
     scheduler_prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_periodic_scheduler_v1.xml")
