@@ -131,7 +131,12 @@ public final class RasdPeriodicBackupJobService extends JobService {
                 throw new IllegalStateException("Unable to persist verified backup");
             RasdPeriodicBackupScheduler.cancelRetry(context);
         } catch (Exception failure) {
-            retry = !token.get() && isStillAuthorized(context, savedTree(context));
+            Uri tree = savedTree(context);
+            if (!token.get() && isStillAuthorized(context, tree)) {
+                // Record a failed attempt even when the shared reservation was busy.
+                prefs(context).edit().putLong(LAST_ATTEMPT, System.currentTimeMillis()).commit();
+                retry = true;
+            }
         } finally {
             if (retry && !token.get() && isStillAuthorized(context, savedTree(context)))
                 RasdPeriodicBackupScheduler.scheduleRetry(context, retryDelay);
