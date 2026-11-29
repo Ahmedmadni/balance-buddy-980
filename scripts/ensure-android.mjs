@@ -355,7 +355,7 @@ if (localOnly) {
   manifest = readFileSync(manifestPath, "utf8");
   if (!manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED')) {
     manifest = manifest.replace("<application",
-      '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application');
+      '<!-- RASD_LOCAL_PERIODIC_BOOT_PERMISSION -->\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application');
   }
   const serviceName = nativePackage + ".RasdPeriodicBackupJobService";
   if (!manifest.includes('android:name="' + serviceName + '"')) {
@@ -376,7 +376,7 @@ if (!localOnly) {
   // even when developers build both variants in the same working directory.
   manifest = readFileSync(manifestPath, "utf8");
   manifest = manifest.replace(/^\s*<service\b[^>]*android:name="app\.lovable\.rasd\.local\.RasdPeriodicBackupJobService"[^>]*\/>\s*$/m, "");
-  manifest = manifest.replace(/^\s*<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"[^>]*\/>\s*$/m, "");
+  manifest = manifest.replace(/^\s*<!-- RASD_LOCAL_PERIODIC_BOOT_PERMISSION -->\s*<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"[^>]*\/>\s*$/m, "");
   // Undo only the local-only backup exclusions written above; preserve any
   // unrelated cloud manifest settings from the normal Capacitor scaffold.
   manifest = manifest.replaceAll(' android:allowBackup="false"', "");
