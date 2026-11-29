@@ -118,11 +118,11 @@ if (!activitySource.includes("FLAG_SECURE")) {
 // stricter local-only rules. This lets a later hosted build restore them.
 const localManifestStatePath = "android/.rasd-local-manifest-state.json";
 if (localOnly && !existsSync(localManifestStatePath)) {
-  const applicationTag = manifest.match(/<application\\b[^>]*>/)?.[0];
+  const applicationTag = manifest.match(/<application\b[^>]*>/)?.[0];
   if (!applicationTag) throw new Error("Android application element missing");
   const original = {};
   for (const name of ["allowBackup", "fullBackupContent", "dataExtractionRules"]) {
-    const match = applicationTag.match(new RegExp('android:' + name + '\\\\s*=\\\\s*"([^"]*)"'));
+    const match = applicationTag.match(new RegExp('android:' + name + '\\s*=\\s*"([^"]*)"'));
     original[name] = match ? match[1] : null;
   }
   writeFileSync(localManifestStatePath, JSON.stringify(original));
@@ -395,9 +395,9 @@ if (!localOnly) {
   // generation, preserving any pre-existing hosted-app policy.
   if (existsSync(localManifestStatePath)) {
     const original = JSON.parse(readFileSync(localManifestStatePath, "utf8"));
-    manifest = manifest.replace(/<application\\b[^>]*>/, tag => {
+    manifest = manifest.replace(/<application\b[^>]*>/, tag => {
       for (const name of ["allowBackup", "fullBackupContent", "dataExtractionRules"]) {
-        tag = tag.replace(new RegExp('\\\\s+android:' + name + '\\\\s*=\\\\s*"[^"]*"'), "");
+        tag = tag.replace(new RegExp('\\s+android:' + name + '\\s*=\\s*"[^"]*"'), "");
         if (original[name] !== null)
           tag = tag.replace("<application", '<application android:' + name + '="' + original[name] + '"');
       }
