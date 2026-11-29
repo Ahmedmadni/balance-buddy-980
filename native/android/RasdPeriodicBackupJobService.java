@@ -138,7 +138,8 @@ public final class RasdPeriodicBackupJobService extends JobService {
             worker = null;
             cancelled = null;
             active.set(false);
-            jobFinished(params, false);
+            // onStopJob owns rescheduling after Android explicitly stops this job.
+            if (!token.get()) jobFinished(params, false);
         }
     }
 }
