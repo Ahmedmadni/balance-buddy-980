@@ -221,6 +221,13 @@ function OfflineRasd() {
         fileRef.current = snapshot.file;
         setFile(snapshot.file);
         setStage("locked");
+        // Reconcile previously authorized Android jobs on launch, not only
+        // when the owner visits Backup. A stopped process cannot run jobs
+        // until reopened. No password or decrypted ledger is used here.
+        if (supportsDocumentExport()) void getPeriodicConsent().catch(() => {
+          // Registration failures must not prevent the owner opening the vault.
+          // The Backup screen reports actual registration and can retry.
+        });
       } else if (snapshot.kind === "recovery_required") {
         setRecoveryCandidates(snapshot.candidates);
         setRecoverySource(snapshot.candidates[0].source);
