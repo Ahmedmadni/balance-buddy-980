@@ -43,6 +43,21 @@ def main():
         return next((n for n in ns if p.visible(n) and n.get("clickable") == "true"
             and (n.get("text","").casefold()=="save" or n.get("content-desc","").casefold()=="save")), None)
     p.tap(p.wait_for(save, "Android document Save button"))
+    # The success banner sits above the scrolled backup form. Confirm the
+    # app has returned, then scroll to the banner instead of treating an
+    # off-screen accessibility node as a failed export.
+    p.wait_text("حفظ نسخة مشفرة مباشرة")
+    for _ in range(8):
+        ns = p.nodes()
+        if p.find_text(ns, "تمت كتابة النسخة المشفرة والتحقق من قراءتها") is not None:
+            break
+        view = next((n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView"), None)
+        assert view is not None, "Expected app WebView after export"
+        x1,y1,x2,y2 = [int(v) for v in re.findall(r"\d+", view.get("bounds", ""))]
+        x = (x1+x2)//2
+        p.shell("input", "swipe", str(x), str(y1+int((y2-y1)*.24)),
+                str(x), str(y1+int((y2-y1)*.76)), "450")
+        time.sleep(.5)
     p.wait_text("تمت كتابة النسخة المشفرة والتحقق من قراءتها")
     exported = p.adb("exec-out", "cat", "/sdcard/Download/" + name)
     assert json.loads(exported) == json.loads(saved), "Export differs from committed synthetic snapshot"
