@@ -2,6 +2,10 @@ package app.lovable.rasd.local;
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.provider.DocumentsContract;
 import android.content.Intent;
 import android.net.Uri;
 import androidx.activity.result.ActivityResult;
@@ -20,11 +24,114 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
 /** Explicit user-selected export; never requests broad storage permissions,
- * persists URI grants, or claims remote sync. Only encrypted envelopes leave. */
+ * or claims remote sync. A separate explicit tree selection can retain a
+ * grant for future optional scheduling; selection alone never writes data. */
 @CapacitorPlugin(name = "RasdBackupDocument")
 public class RasdBackupDocumentPlugin extends Plugin {
     private static final int MAX_BYTES = 32 * 1024 * 1024;
     private final AtomicBoolean busy = new AtomicBoolean(false);
+
+    private static final String FOLDER_PREFS = "rasd_backup_folder_v1";
+    private static final String FOLDER_URI = "tree_uri";
+    private static final int TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+
+    private SharedPreferences folderPrefs() {
+        return getContext().getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
+    }
+
+    private Uri savedTree() {
+        String value = folderPrefs().getString(FOLDER_URI, null);
+        return value == null ? null : Uri.parse(value);
+    }
+
+    private boolean hasTreeGrant(Uri tree) {
+        if (tree == null || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)) return false;
+        for (UriPermission permission : getContext().getContentResolver().getPersistedUriPermissions()) {
+            if (tree.equals(permission.getUri()) && permission.isReadPermission() && permission.isWritePermission()) return true;
+        }
+        return false;
+    }
+
+    private void releaseTree(Uri tree) {
+        if (tree == null) return;
+        ContentResolver resolver = getContext().getContentResolver();
+        for (UriPermission permission : resolver.getPersistedUriPermissions()) {
+            if (!tree.equals(permission.getUri())) continue;
+            int flags = (permission.isReadPermission() ? Intent.FLAG_GRANT_READ_URI_PERMISSION : 0)
+                | (permission.isWritePermission() ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0);
+            if (flags != 0) resolver.releasePersistableUriPermission(tree, flags);
+        }
+    }
+
+    private void folderResult(PluginCall call, String status) {
+        JSObject response = new JSObject();
+        response.put("status", status);
+        call.resolve(response);
+    }
+
+    @PluginMethod
+    public void folderStatus(PluginCall call) {
+        try {
+            Uri tree = savedTree();
+            folderResult(call, tree == null ? "none" : hasTreeGrant(tree) ? "granted" : "revoked");
+        } catch (Exception ignored) { call.reject("تعذر التحقق من إذن مجلد النسخ."); }
+    }
+
+    @PluginMethod
+    public void chooseFolder(PluginCall call) {
+        if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
+        try {
+            // Replacement requires explicit removal of the old grant first.
+            if (savedTree() != null) throw new IllegalStateException();
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(TREE_FLAGS | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(call, intent, "folderSelected");
+        } catch (Exception ignored) {
+            busy.set(false);
+            call.reject("تعذر اختيار المجلد. ألغِ المجلد السابق أولًا إن وجد.");
+        }
+    }
+
+    @ActivityCallback
+    private void folderSelected(PluginCall call, ActivityResult result) {
+        if (call == null) { busy.set(false); return; }
+        Uri tree = null;
+        boolean acquired = false;
+        try {
+            if (result.getResultCode() == Activity.RESULT_CANCELED) { folderResult(call, "cancelled"); return; }
+            Intent intent = result.getData();
+            tree = intent == null ? null : intent.getData();
+            if (result.getResultCode() != Activity.RESULT_OK || tree == null
+                || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)
+                || (intent.getFlags() & TREE_FLAGS) != TREE_FLAGS || savedTree() != null)
+                throw new IllegalStateException();
+            // Track only the grant obtained through this explicit picker.
+            getContext().getContentResolver().takePersistableUriPermission(tree, TREE_FLAGS);
+            acquired = true;
+            if (!hasTreeGrant(tree) || !folderPrefs().edit().putString(FOLDER_URI, tree.toString()).commit())
+                throw new IllegalStateException();
+            folderResult(call, "granted");
+        } catch (Exception ignored) {
+            if (acquired) {
+                try { releaseTree(tree); } catch (Exception releaseError) {
+                    // Preserve the URI for a later explicit cleanup attempt.
+                    if (tree != null) folderPrefs().edit().putString(FOLDER_URI, tree.toString()).commit();
+                }
+            }
+            call.reject("لم يثبت Android إذن القراءة والكتابة الدائم للمجلد.");
+        } finally { busy.set(false); }
+    }
+
+    @PluginMethod
+    public void clearFolder(PluginCall call) {
+        if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
+        try {
+            releaseTree(savedTree());
+            if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
+            folderResult(call, "none");
+        } catch (Exception ignored) { call.reject("لم يكتمل إلغاء إذن المجلد؛ أعد المحاولة."); }
+        finally { busy.set(false); }
+    }
 
     private byte[] envelope(PluginCall call) throws Exception {
         String raw = call.getString("data");
