@@ -92,7 +92,7 @@ export type PeriodicConsent = {
   enabled: boolean;
   interval: "daily" | "weekly";
   folderGranted: boolean;
-  schedulerActive: false;
+  schedulerActive: boolean;
 };
 
 export function validatePeriodicConsent(value: unknown): PeriodicConsent {
@@ -100,10 +100,10 @@ export function validatePeriodicConsent(value: unknown): PeriodicConsent {
       && "enabled" in value && typeof value.enabled === "boolean"
       && "interval" in value && (value.interval === "daily" || value.interval === "weekly")
       && "folderGranted" in value && typeof value.folderGranted === "boolean"
-      && "schedulerActive" in value && value.schedulerActive === false
+      && "schedulerActive" in value && typeof value.schedulerActive === "boolean"
       && (!value.enabled || value.folderGranted))
     return { enabled: value.enabled, interval: value.interval,
-      folderGranted: value.folderGranted, schedulerActive: false };
+      folderGranted: value.folderGranted, schedulerActive: value.schedulerActive };
   throw new Error("لم يؤكد Android حالة الموافقة على النسخ الدوري.");
 }
 
@@ -119,7 +119,7 @@ export async function configurePeriodicConsent(enabled: boolean, interval: "dail
   if (typeof enabled !== "boolean" || (interval !== "daily" && interval !== "weekly"))
     throw new Error("إعدادات النسخ الدوري غير صالحة.");
   const state = validatePeriodicConsent(await bridge.configurePeriodic({ enabled, interval }));
-  if (state.enabled !== enabled || (enabled && state.interval !== interval))
+  if (state.enabled !== enabled || (enabled && (state.interval !== interval || !state.schedulerActive)) || (!enabled && state.schedulerActive))
     throw new Error("لم يؤكد Android حفظ الإعداد المطلوب.");
   return state;
 }
