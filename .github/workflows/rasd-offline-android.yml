@@ -53,6 +53,8 @@ jobs:
           java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupPolicyTest
           javac -d "$OUT" native/android/RasdPeriodicBackupPolicy.java native/android/RasdPeriodicBackupState.java native/tests/RasdPeriodicBackupStateTest.java
           java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupStateTest
+          javac -d "$OUT" native/android/RasdPeriodicBackupSchedule.java native/tests/RasdPeriodicBackupScheduleTest.java
+          java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupScheduleTest
           javac -d "$OUT" native/android/RasdBackupOperation.java native/tests/RasdBackupOperationTest.java
           java -cp "$OUT" app.lovable.rasd.local.RasdBackupOperationTest
       - name: Install locked dependencies with Sharp fallback
@@ -72,6 +74,11 @@ jobs:
             echo "::error::Offline APK still contains a hosted startup URL"
             exit 1
           fi
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.RECEIVE_BOOT_COMPLETED' "$MANIFEST"
+          grep -q 'app.lovable.rasd.local.RasdPeriodicBackupJobService' "$MANIFEST"
+          grep -q 'android.permission.BIND_JOB_SERVICE' "$MANIFEST"
+          echo 'PASS: persisted local JobScheduler service is packaged only in offline APK'
           echo 'PASS: fully packaged local Android entry with separate application ID'
       - name: Verify hardware-bound unlock is registered ONLY in local APK
         run: |
