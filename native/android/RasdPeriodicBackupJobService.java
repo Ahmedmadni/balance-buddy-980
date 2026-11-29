@@ -24,7 +24,12 @@ public final class RasdPeriodicBackupJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        if (!active.compareAndSet(false, true)) return false;
+        if (!active.compareAndSet(false, true)) {
+            // A prior job is still unwinding after an OS stop; keep one bounded
+            // retry rather than dropping the only remaining scheduled attempt.
+            RasdPeriodicBackupScheduler.scheduleRetry(getApplicationContext(), 60_000L);
+            return false;
+        }
         AtomicBoolean token = new AtomicBoolean(false);
         cancelled = token;
         Thread thread = new Thread(() -> runBackup(params, token), "rasd-periodic-backup");
