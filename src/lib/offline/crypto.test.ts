@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createVault, parseVaultFile, sealVault, setNewPassword, unlockWithPassword, unlockWithRecoveryCode } from "./crypto";
+import { createVault, parseVaultFile, sealVault, setNewPassword, unlockWithPassword, unlockWithRecoveryCode, unlockWithDeviceKey } from "./crypto";
 import { parseSAR, validateLedger, walletBalanceMinor } from "./ledger";
 
 describe("Rasd fully offline AES-GCM personal vault", () => {
@@ -34,6 +34,25 @@ describe("Rasd fully offline AES-GCM personal vault", () => {
     changed.vault.data = (changed.vault.data[0] === "A" ? "B" : "A") + changed.vault.data.slice(1);
     await expect(unlockWithPassword(changed, "Another-secure-password-12345!")).rejects.toThrow();
     expect(() => parseVaultFile('{"format":"not-rasd"}')).toThrow();
+  }, 120000);
+
+  test("failed ledger authentication preserves caller-owned key and rejects all unlock paths", async () => {
+    const password = "Owned-key-regression-password-12345!";
+    const v = await createVault(password);
+    const expected = [...v.keyBytes];
+    const changed = { ...v.file, vault: { ...v.file.vault,
+      data: (v.file.vault.data[0] === "A" ? "B" : "A") + v.file.vault.data.slice(1),
+    } };
+    try {
+      await expect(unlockWithDeviceKey(changed, v.keyBytes)).rejects.toThrow();
+      expect([...v.keyBytes]).toEqual(expected);
+      await expect(unlockWithPassword(changed, password)).rejects.toThrow("كلمة المرور غير صحيحة");
+      await expect(unlockWithRecoveryCode(changed, v.recoveryCode)).rejects.toThrow("رمز الاسترداد غير صحيح");
+      const opened = await unlockWithDeviceKey(v.file, v.keyBytes);
+      expect([...opened.keyBytes]).toEqual(expected);
+      opened.keyBytes.fill(0);
+      expect([...v.keyBytes]).toEqual(expected);
+    } finally { v.keyBytes.fill(0); expected.fill(0); }
   }, 120000);
 
   test("no floating point SAR amounts, dangling references or duplicate IDs", () => {
