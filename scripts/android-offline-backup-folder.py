@@ -149,6 +149,43 @@ def main():
         assert p.envelope() == saved, "Folder write changed the committed vault"
         outputs[name]=raw
     assert len(outputs)==2 and files()==original|set(outputs)
+
+    # Explicitly opt in to a weekly persisted JobScheduler backup. The first
+    # one-shot job must create and verify a third encrypted snapshot offline.
+    central("تفعيل أو تحديث النسخ الدوري",True)
+    central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
+    jobs = p.shell("dumpsys","jobscheduler")
+    assert "RasdPeriodicBackupJobService" in jobs, "Persisted local backup service not registered"
+    prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
+    assert 'name="periodic_consent_tree"' in prefs and 'name="periodic_interval">weekly</string>' in prefs
+    scheduler_prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_periodic_scheduler_v1.xml")
+    assert 'name="periodic_registered" value="true"' in scheduler_prefs
+    def scheduled_file(ns):
+        names=files()-original-set(outputs)
+        if len(names)!=1: return None
+        name=next(iter(names))
+        raw=p.adb("exec-out","cat","/sdcard/"+FOLDER+"/"+name)
+        try:
+            if json.loads(raw)!=json.loads(saved): return None
+        except json.JSONDecodeError:
+            return None
+        return name,raw
+    scheduled_name,scheduled_raw=p.wait_for(scheduled_file,"first scheduled encrypted backup",timeout=120)
+    outputs[scheduled_name]=scheduled_raw
+    prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
+    assert re.search(r'name="periodic_last_attempt" value="[1-9][0-9]*"',prefs)
+    assert re.search(r'name="periodic_last_verified" value="[1-9][0-9]*"',prefs)
+    assert p.envelope()==saved, "Scheduled backup changed the committed vault"
+    restart_unlock()
+    central("النسخ الدوري مفعّل والجدولة مسجلة في Android.")
+    jobs_after_restart = p.shell("dumpsys","jobscheduler")
+    assert "RasdPeriodicBackupJobService" in jobs_after_restart
+    central("إيقاف النسخ الدوري",True)
+    p.wait_text("النسخ الدوري متوقف.")
+    prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_backup_folder_v1.xml")
+    assert "periodic_consent_tree" not in prefs and "periodic_interval" not in prefs
+    scheduler_prefs = p.shell("run-as",p.APP,"cat","shared_prefs/rasd_periodic_scheduler_v1.xml")
+    assert 'name="periodic_registered" value="false"' in scheduler_prefs
     central("إلغاء إذن مجلد النسخ",True)
     p.wait_text("لم يُحدد مجلد")
     restart_unlock()
@@ -157,8 +194,9 @@ def main():
     for name,raw in outputs.items():
         assert p.adb("exec-out","cat","/sdcard/"+FOLDER+"/"+name)==raw, "Revocation changed backup"
     assert p.envelope()==saved,"Folder management changed the vault"
-    print("PASS: two distinct native committed snapshots written to granted SAF tree and preserved after revocation.")
-    print("PASS: SAF tree selection, grant persistence after restart, cancellation and revocation without deleting existing files.")
+    print("PASS: two manual and one scheduled encrypted snapshots written and verified offline.")
+    print("PASS: weekly consent, persisted JobScheduler execution, durable attempt/success timestamps and opt-out.")
+    print("PASS: SAF tree selection, restart, cancellation and revocation without deleting existing files.")
 
 if __name__=="__main__":
     main()
