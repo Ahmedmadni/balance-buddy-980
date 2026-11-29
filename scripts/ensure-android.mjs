@@ -377,8 +377,15 @@ if (!localOnly) {
   manifest = readFileSync(manifestPath, "utf8");
   manifest = manifest.replace(/^\s*<service\b[^>]*android:name="app\.lovable\.rasd\.local\.RasdPeriodicBackupJobService"[^>]*\/>\s*$/m, "");
   manifest = manifest.replace(/^\s*<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"[^>]*\/>\s*$/m, "");
+  // Undo only the local-only backup exclusions written above; preserve any
+  // unrelated cloud manifest settings from the normal Capacitor scaffold.
+  manifest = manifest.replaceAll(' android:allowBackup="false"', "");
+  manifest = manifest.replaceAll(' android:fullBackupContent="@xml/rasd_no_backup"', "");
+  manifest = manifest.replaceAll(' android:dataExtractionRules="@xml/rasd_no_transfer"', "");
   writeFileSync(manifestPath, manifest);
   for (const className of ["RasdPeriodicBackupSchedule.java", "RasdPeriodicBackupScheduler.java", "RasdPeriodicBackupJobService.java"]) {
     rmSync("android/app/src/main/java/app/lovable/rasd/local/" + className, { force: true });
   }
+  rmSync("android/app/src/main/res/xml/rasd_no_backup.xml", { force: true });
+  rmSync("android/app/src/main/res/xml/rasd_no_transfer.xml", { force: true });
 }
