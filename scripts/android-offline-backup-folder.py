@@ -30,15 +30,17 @@ def bounds(node):
     return [int(v) for v in re.findall(r"\d+", node.get("bounds", ""))]
 
 def central(label, click=False):
-    for _ in range(18):
+    # Controls may be above the current viewport after a preceding action.
+    # Sweep upward first, then downward; never assume an offscreen node is below.
+    for step in range(36):
         ns = p.nodes()
         view = next((n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView"), None)
         assert view is not None, "Expected backup WebView"
         x1,y1,x2,y2 = bounds(view)
         h=y2-y1
         node=next((n for n in ns if p.visible(n) and n.get("text")==label
-                   and (not click or n.get("class")=="android.widget.Button")),None)
-        reverse=False
+                   and (not click or (n.get("class")=="android.widget.Button" and n.get("enabled")=="true"))),None)
+        reverse=step < 18
         if node is not None:
             _,top,_,bottom=bounds(node)
             if top>=y1+.16*h and bottom<=y1+.84*h:
