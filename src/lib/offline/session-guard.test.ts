@@ -1,0 +1,29 @@
+import { describe, expect, test } from "bun:test";
+import { requireCurrentDecryption } from "./session-guard";
+
+describe("local decrypted result lifetime", () => {
+  for (const reason of ["lock", "selection"] as const) {
+    test(`discards and zeros result after ${reason} during async decryption`, async () => {
+      let epoch = 0, revision = 0;
+      const capturedEpoch = epoch, capturedRevision = revision;
+      const value = { keyBytes: new Uint8Array(32).fill(173) };
+      let finish!: (v: typeof value) => void;
+      const decrypt = new Promise<typeof value>(resolve => { finish = resolve; });
+      const adoption = decrypt.then(result => {
+        requireCurrentDecryption(result,
+          () => epoch === capturedEpoch && revision === capturedRevision,
+          "stale");
+        return result;
+      });
+      if (reason === "lock") epoch++; else revision++;
+      finish(value);
+      await expect(adoption).rejects.toThrow("stale");
+      expect(Array.from(value.keyBytes)).toEqual(Array(32).fill(0));
+    });
+  }
+  test("keeps current result intact", () => {
+    const value = { keyBytes: new Uint8Array(32).fill(173) };
+    requireCurrentDecryption(value, () => true, "stale");
+    expect(Array.from(value.keyBytes)).toEqual(Array(32).fill(173));
+  });
+});
