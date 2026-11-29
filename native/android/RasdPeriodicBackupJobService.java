@@ -18,11 +18,13 @@ public final class RasdPeriodicBackupJobService extends JobService {
     private static final String LAST_ATTEMPT = RasdPeriodicBackupState.LAST_ATTEMPT;
     private static final String LAST_VERIFIED = RasdPeriodicBackupState.LAST_VERIFIED;
 
+    private final AtomicBoolean active = new AtomicBoolean(false);
     private volatile Thread worker;
     private volatile AtomicBoolean cancelled;
 
     @Override
     public boolean onStartJob(JobParameters params) {
+        if (!active.compareAndSet(false, true)) return false;
         AtomicBoolean token = new AtomicBoolean(false);
         cancelled = token;
         Thread thread = new Thread(() -> runBackup(params, token), "rasd-periodic-backup");
@@ -128,6 +130,7 @@ public final class RasdPeriodicBackupJobService extends JobService {
                 RasdPeriodicBackupScheduler.scheduleRetry(context, retryDelay);
             worker = null;
             cancelled = null;
+            active.set(false);
             jobFinished(params, false);
         }
     }
