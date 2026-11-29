@@ -630,8 +630,18 @@ function OfflineRasd() {
     void action(async () => {
       const session = opened.current, epoch = lockEpoch.current;
       if (!session) throw new Error("افتح الخزنة أولًا.");
-      if (clear) await clearBackupFolder();
-      else await chooseBackupFolder();
+      try {
+        if (clear) await clearBackupFolder();
+        else await chooseBackupFolder();
+      } catch (failure) {
+        if (clear && lockEpoch.current === epoch && opened.current === session) {
+          const [status, periodic] = await Promise.all([getBackupFolderStatus(), getPeriodicConsent()]);
+          setFolderStatus(status);
+          setPeriodicConsent(periodic);
+          setPeriodicInterval(periodic.interval);
+        }
+        throw failure;
+      }
       const status = await getBackupFolderStatus();
       const periodic = await getPeriodicConsent();
       if (lockEpoch.current !== epoch || opened.current !== session) return;
