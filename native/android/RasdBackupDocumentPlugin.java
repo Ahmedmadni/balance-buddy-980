@@ -43,6 +43,13 @@ public class RasdBackupDocumentPlugin extends Plugin {
         return context.getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
     }
 
+    private static SharedPreferences.Editor resetPeriodicState(SharedPreferences.Editor editor) {
+        return editor.remove(RasdPeriodicBackupState.CONSENT_TREE)
+                .remove(RasdPeriodicBackupState.INTERVAL)
+                .remove(RasdPeriodicBackupState.LAST_ATTEMPT)
+                .remove(RasdPeriodicBackupState.LAST_VERIFIED);
+    }
+
     private Uri savedTree() {
         return savedTree(getContext());
     }
@@ -122,14 +129,14 @@ public class RasdBackupDocumentPlugin extends Plugin {
             // Track only the grant obtained through this explicit picker.
             getContext().getContentResolver().takePersistableUriPermission(tree, TREE_FLAGS);
             acquired = true;
-            if (!hasTreeGrant(tree) || !folderPrefs().edit().putString(FOLDER_URI, tree.toString()).commit())
+            if (!hasTreeGrant(tree) || !resetPeriodicState(folderPrefs().edit()).putString(FOLDER_URI, tree.toString()).commit())
                 throw new IllegalStateException();
             folderResult(call, "granted");
         } catch (Exception ignored) {
             if (acquired) {
                 try { releaseTree(tree); } catch (Exception releaseError) {
                     // Preserve the URI for a later explicit cleanup attempt.
-                    if (tree != null) folderPrefs().edit().putString(FOLDER_URI, tree.toString()).commit();
+                    if (tree != null) resetPeriodicState(folderPrefs().edit()).putString(FOLDER_URI, tree.toString()).commit();
                 }
             }
             call.reject("لم يثبت Android إذن القراءة والكتابة الدائم للمجلد.");
@@ -143,6 +150,8 @@ public class RasdBackupDocumentPlugin extends Plugin {
     public void clearFolder(PluginCall call) {
         if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
         try (RasdBackupOperation reservation = RasdBackupOperation.acquire()) {
+            // Disable periodic consent durably before releasing the external grant.
+            if (!resetPeriodicState(folderPrefs().edit()).commit()) throw new IllegalStateException();
             releaseTree(savedTree());
             if (!folderPrefs().edit().remove(FOLDER_URI).commit()) throw new IllegalStateException();
             folderResult(call, "none");
