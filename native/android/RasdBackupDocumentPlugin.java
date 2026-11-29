@@ -133,6 +133,84 @@ public class RasdBackupDocumentPlugin extends Plugin {
         finally { busy.set(false); }
     }
 
+    private static void exactKeys(JSONObject obj, String... keys) throws Exception {
+        if (obj.length() != keys.length) throw new IllegalArgumentException();
+        for (String key : keys) if (!obj.has(key) || obj.isNull(key)) throw new IllegalArgumentException();
+    }
+
+    private static void encryptedPart(JSONObject obj) throws Exception {
+        exactKeys(obj, "iv", "data");
+        if (obj.getString("iv").isEmpty() || obj.getString("data").isEmpty()) throw new IllegalArgumentException();
+    }
+
+    private static void validateCommittedEnvelope(byte[] bytes) throws Exception {
+        JSONObject obj = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        exactKeys(obj, "format", "version", "createdAt", "password", "recovery", "vault");
+        if (!"rasd-android-local-v1".equals(obj.getString("format")) || obj.getInt("version") != 1)
+            throw new IllegalArgumentException();
+        JSONObject password = obj.getJSONObject("password");
+        exactKeys(password, "salt", "iterations", "wrappedKey");
+        if (password.getString("salt").isEmpty() || password.getInt("iterations") <= 0)
+            throw new IllegalArgumentException();
+        encryptedPart(password.getJSONObject("wrappedKey"));
+        encryptedPart(obj.getJSONObject("recovery"));
+        encryptedPart(obj.getJSONObject("vault"));
+    }
+
+    /** Explicit one-shot write to the already chosen tree. No JS payload,
+     * keys, or ledger data cross the bridge. No schedule is enabled here.
+     */
+    @PluginMethod
+    public void saveToFolder(PluginCall call) {
+        if (!busy.compareAndSet(false, true)) { call.reject("توجد عملية نسخ أخرى قيد التنفيذ."); return; }
+        new Thread(() -> {
+            try {
+                Uri tree = savedTree();
+                if (!hasTreeGrant(tree)) throw new IllegalStateException();
+                byte[] expected = RasdAtomicVaultPlugin.committedBackupSnapshot(getContext(), MAX_BYTES);
+                validateCommittedEnvelope(expected);
+                if (!tree.equals(savedTree()) || !hasTreeGrant(tree)) throw new IllegalStateException();
+                ContentResolver resolver = getContext().getContentResolver();
+                Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+                String name = "rasd-folder-" + UUID.randomUUID() + ".rasd";
+                Uri document = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name);
+                if (document == null || !"content".equals(document.getScheme())
+                    || !tree.getAuthority().equals(document.getAuthority())) throw new IllegalStateException();
+                if (!tree.equals(savedTree()) || !hasTreeGrant(tree)) throw new IllegalStateException();
+                writeAndVerify(resolver, document, expected);
+                if (!tree.equals(savedTree()) || !hasTreeGrant(tree)) throw new IllegalStateException();
+                JSObject response = new JSObject();
+                response.put("status", "verified");
+                response.put("bytes", expected.length);
+                call.resolve(response);
+            } catch (Exception ignored) {
+                call.reject("لم يكتمل حفظ النسخة في المجلد أو التحقق منها. لا تعتمد الملف الناتج؛ الخزنة الأصلية لم تتغير.");
+            } finally { busy.set(false); }
+        }, "rasd-folder-export").start();
+    }
+
+    private static void writeAndVerify(ContentResolver resolver, Uri uri, byte[] expected) throws Exception {
+        try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
+            if (out == null) throw new IllegalStateException();
+            out.write(expected);
+            out.flush();
+        }
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        long count = 0;
+        try (InputStream in = resolver.openInputStream(uri)) {
+            if (in == null) throw new IllegalStateException();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                count += read;
+                if (count > expected.length) throw new IllegalStateException();
+                digest.update(buffer, 0, read);
+            }
+        }
+        if (count != expected.length || !MessageDigest.isEqual(digest.digest(),
+            MessageDigest.getInstance("SHA-256").digest(expected))) throw new IllegalStateException();
+    }
+
     private byte[] envelope(PluginCall call) throws Exception {
         String raw = call.getString("data");
         if (raw == null || raw.length() > MAX_BYTES) throw new IllegalArgumentException();
@@ -186,27 +264,7 @@ public class RasdBackupDocumentPlugin extends Plugin {
             try {
                 byte[] expected = envelope(call);
                 ContentResolver resolver = getContext().getContentResolver();
-                try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
-                    if (out == null) throw new IllegalStateException();
-                    out.write(expected);
-                    out.flush();
-                }
-                // Reopen only after close. Reject short, changed or oversized
-                // content without loading a second full envelope in memory.
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                long count = 0;
-                try (InputStream in = resolver.openInputStream(uri)) {
-                    if (in == null) throw new IllegalStateException();
-                    byte[] buffer = new byte[8192];
-                    int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        count += read;
-                        if (count > expected.length) throw new IllegalStateException();
-                        digest.update(buffer, 0, read);
-                    }
-                }
-                if (count != expected.length || !MessageDigest.isEqual(digest.digest(),
-                    MessageDigest.getInstance("SHA-256").digest(expected))) throw new IllegalStateException();
+                writeAndVerify(resolver, uri, expected);
                 JSObject response = new JSObject();
                 response.put("status", "verified");
                 response.put("bytes", expected.length);
