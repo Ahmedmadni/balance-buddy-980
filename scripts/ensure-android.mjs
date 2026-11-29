@@ -355,14 +355,14 @@ if (localOnly) {
   manifest = readFileSync(manifestPath, "utf8");
   if (!manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED')) {
     manifest = manifest.replace("<application",
-      '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\\n    <application');
+      '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application');
   }
   const serviceName = nativePackage + ".RasdPeriodicBackupJobService";
   if (!manifest.includes('android:name="' + serviceName + '"')) {
     const service = '    <service android:name="' + serviceName +
       '" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />';
     if (!manifest.includes("</application>")) throw new Error("Android application closing tag missing");
-    manifest = manifest.replace("</application>", service + "\\n    </application>");
+    manifest = manifest.replace("</application>", service + "\n    </application>");
   }
   if (!manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED') ||
       !manifest.includes('android:name="' + serviceName + '"') ||
