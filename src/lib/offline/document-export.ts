@@ -8,6 +8,8 @@ interface DocumentBridge {
   chooseFolder(): Promise<unknown>;
   clearFolder(): Promise<unknown>;
   saveToFolder(): Promise<unknown>;
+  periodicStatus(): Promise<unknown>;
+  configurePeriodic(options: { enabled: boolean; interval: "daily" | "weekly" }): Promise<unknown>;
 }
 const bridge = registerPlugin<DocumentBridge>("RasdBackupDocument");
 
@@ -83,4 +85,41 @@ export function validateFolderWrite(value: unknown): number {
 export async function saveCommittedBackupToFolder(): Promise<number> {
   requireFolderBridge();
   return validateFolderWrite(await bridge.saveToFolder());
+}
+
+/** Consent is distinct from an installed or running scheduler. */
+export type PeriodicConsent = {
+  enabled: boolean;
+  interval: "daily" | "weekly";
+  folderGranted: boolean;
+  schedulerActive: false;
+};
+
+export function validatePeriodicConsent(value: unknown): PeriodicConsent {
+  if (typeof value === "object" && value !== null
+      && "enabled" in value && typeof value.enabled === "boolean"
+      && "interval" in value && (value.interval === "daily" || value.interval === "weekly")
+      && "folderGranted" in value && typeof value.folderGranted === "boolean"
+      && "schedulerActive" in value && value.schedulerActive === false
+      && (!value.enabled || value.folderGranted))
+    return { enabled: value.enabled, interval: value.interval,
+      folderGranted: value.folderGranted, schedulerActive: false };
+  throw new Error("لم يؤكد Android حالة الموافقة على النسخ الدوري.");
+}
+
+export async function getPeriodicConsent(): Promise<PeriodicConsent> {
+  requireFolderBridge();
+  return validatePeriodicConsent(await bridge.periodicStatus());
+}
+
+// Internal bridge only: do not expose a UI activation control until the
+// actual native scheduling service is connected and tested.
+export async function configurePeriodicConsent(enabled: boolean, interval: "daily" | "weekly"): Promise<PeriodicConsent> {
+  requireFolderBridge();
+  if (typeof enabled !== "boolean" || (interval !== "daily" && interval !== "weekly"))
+    throw new Error("إعدادات النسخ الدوري غير صالحة.");
+  const state = validatePeriodicConsent(await bridge.configurePeriodic({ enabled, interval }));
+  if (state.enabled !== enabled || (enabled && state.interval !== interval))
+    throw new Error("لم يؤكد Android حفظ الإعداد المطلوب.");
+  return state;
 }
