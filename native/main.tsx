@@ -23,7 +23,7 @@ import {
 import { AppPatternGrid } from "./AppPatternGrid";
 import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
-import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, saveCommittedBackupToFolder, type BackupFolderStatus } from "../src/lib/offline/document-export";
+import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, saveCommittedBackupToFolder, getPeriodicConsent, configurePeriodicConsent, type BackupFolderStatus, type PeriodicConsent } from "../src/lib/offline/document-export";
 import {
   enrollAppLock, removeAppLock, unlockAppLock, probeAppLock, invalidateAppLocks,
   supportsAppLockPlatform, validAppCredential, type AppLockMethod, type AppLockProbe,
@@ -102,6 +102,8 @@ function OfflineRasd() {
   const [importPreview, setImportPreview] = useState<BackupPreview|null>(null);
   const importRevision = useRef(0);
   const [folderStatus, setFolderStatus] = useState<BackupFolderStatus | "unknown">("unknown");
+  const [periodicConsent, setPeriodicConsent] = useState<PeriodicConsent | null>(null);
+  const [periodicInterval, setPeriodicInterval] = useState<"daily" | "weekly">("weekly");
   const [safetyPresent, setSafetyPresent] = useState(false);
   const [safetyMaster, setSafetyMaster] = useState("");
   const [safetyConfirmation, setSafetyConfirmation] = useState("");
@@ -130,6 +132,7 @@ function OfflineRasd() {
     setName(""); setAmount(""); setNote(""); setWallet("");
     setKind("expense"); setDirection("owed_to_me"); setDate(today()); setDueDate("");
     setInfo(""); setError("");
+    setPeriodicConsent(null);
     opened.current?.keyBytes.fill(0);
     opened.current = null;
     verifiedCandidate.current?.value.keyBytes.fill(0);
@@ -147,9 +150,13 @@ function OfflineRasd() {
     let active = true;
     if (stage === "open" && tab === "backup") {
       setFolderStatus("unknown");
+      setPeriodicConsent(null);
       if (supportsDocumentExport()) void getBackupFolderStatus()
         .then(status => { if (active) setFolderStatus(status); })
         .catch(() => { if (active) setFolderStatus("unknown"); });
+      if (supportsDocumentExport()) void getPeriodicConsent()
+        .then(state => { if (active) { setPeriodicConsent(state); setPeriodicInterval(state.interval); } })
+        .catch(() => { if (active) setPeriodicConsent(null); });
       void hasRestoreSafetyCopy().then(present=>{if(active)setSafetyPresent(present);})
         .catch(e=>{if(active)setError(errorText(e));});
     }
@@ -601,6 +608,21 @@ function OfflineRasd() {
       setInfo("تم حفظ نسخة جديدة في المجلد والتحقق من قراءتها. لا يثبت ذلك اكتمال الرفع السحابي.");
     });
   }
+  function managePeriodicBackup(enabled: boolean) {
+    void action(async () => {
+      const session = opened.current, epoch = lockEpoch.current;
+      if (!session) throw new Error("افتح الخزنة أولًا.");
+      if (enabled && folderStatus !== "granted") throw new Error("اختر مجلدًا وامنح إذن القراءة والكتابة أولًا.");
+      const state = await configurePeriodicConsent(enabled, periodicInterval);
+      if (lockEpoch.current !== epoch || opened.current !== session) return;
+      setPeriodicConsent(state);
+      setInfo(enabled
+        ? state.schedulerActive
+          ? "تم تفعيل النسخ الدوري على Android. سيُنشئ رصد نسخة مشفرة أولية ثم يتابع وفق الجدول الذي يسمح به النظام؛ التوقيت غير مضمون بالدقيقة."
+          : "حُفظت الموافقة لكن لم يؤكد Android تسجيل الجدولة؛ لم نعتبر النسخ الدوري نشطًا."
+        : "تم إيقاف النسخ الدوري وإلغاء المهام المجدولة. لم تُحذف النسخ الموجودة.");
+    });
+  }
   function manageBackupFolder(clear: boolean) {
     void action(async () => {
       const session = opened.current, epoch = lockEpoch.current;
@@ -608,8 +630,11 @@ function OfflineRasd() {
       if (clear) await clearBackupFolder();
       else await chooseBackupFolder();
       const status = await getBackupFolderStatus();
+      const periodic = await getPeriodicConsent();
       if (lockEpoch.current !== epoch || opened.current !== session) return;
       setFolderStatus(status);
+      setPeriodicConsent(periodic);
+      setPeriodicInterval(periodic.interval);
       if (clear) setInfo("أُلغي إذن مجلد النسخ. لم تُحذف أي نسخة.");
     });
   }
@@ -807,12 +832,25 @@ function OfflineRasd() {
           <hr/>
           {supportsDocumentExport() && <>
             <h3>مجلد النسخ الدورية</h3>
-            <p className="muted">اختيار المجلد يحفظ إذن القراءة والكتابة فقط. النسخ الدوري لم يُفعّل بعد، ويمكن إلغاء الإذن دون حذف الملفات.</p>
+            <p className="muted">اختيار المجلد يحفظ إذن القراءة والكتابة فقط. يمكنك إلغاء الإذن دون حذف أي نسخة موجودة.</p>
             <p>{folderStatus === "granted" ? "إذن المجلد محفوظ" : folderStatus === "revoked" ? "إذن المجلد غير متاح؛ ألغِه ثم اختر مجلدًا جديدًا" : folderStatus === "none" ? "لم يُحدد مجلد" : "حالة الإذن غير مؤكدة"}</p>
             {folderStatus === "granted" && <button className="secondary full" disabled={busy||!file} onClick={saveToChosenFolder}>حفظ نسخة في المجلد الآن</button>}
             {folderStatus === "none"
               ? <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(false)}>اختيار مجلد النسخ</button>
               : <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(true)}>إلغاء إذن مجلد النسخ</button>}
+            {folderStatus === "granted" && <>
+              <hr/>
+              <h3>النسخ الدوري الاختياري</h3>
+              <p className="muted">يتطلب موافقتك الصريحة. ينشئ رصد نسخة مشفرة مستقلة أولية ثم يطلب من Android تكرارها يوميًا أو أسبوعيًا. التنفيذ يعتمد على قيود النظام والمزوّد؛ لا يضمن توقيتًا دقيقًا ولا يزامن Google Drive تلقائيًا.</p>
+              <p role="status">{periodicConsent?.enabled
+                ? periodicConsent.schedulerActive ? "النسخ الدوري مفعّل والجدولة مسجلة في Android." : "الموافقة محفوظة لكن الجدولة غير نشطة؛ أعد تفعيلها."
+                : periodicConsent ? "النسخ الدوري متوقف." : "جار التحقق من حالة الجدولة…"}</p>
+              <Field label="تواتر النسخ"><select disabled={busy} value={periodicInterval} onChange={e=>setPeriodicInterval(e.target.value as "daily"|"weekly")}>
+                <option value="daily">يوميًا</option><option value="weekly">أسبوعيًا</option>
+              </select></Field>
+              <button className="primary full" disabled={busy||!file||!periodicConsent} onClick={()=>managePeriodicBackup(true)}>تفعيل أو تحديث النسخ الدوري</button>
+              {periodicConsent?.enabled && <button className="danger full" disabled={busy} onClick={()=>managePeriodicBackup(false)}>إيقاف النسخ الدوري</button>}
+            </>}
             <hr/>
           </>}
           <h3>تغيير كلمة المرور الرئيسية</h3>
