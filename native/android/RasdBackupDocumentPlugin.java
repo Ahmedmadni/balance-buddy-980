@@ -140,7 +140,9 @@ public class RasdBackupDocumentPlugin extends Plugin {
 
     private static void encryptedPart(JSONObject obj) throws Exception {
         exactKeys(obj, "iv", "data");
-        if (obj.getString("iv").isEmpty() || obj.getString("data").isEmpty()) throw new IllegalArgumentException();
+        if (!(obj.get("iv") instanceof String) || !(obj.get("data") instanceof String)
+            || !obj.getString("iv").matches("[A-Za-z0-9_-]{16}")
+            || !obj.getString("data").matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException();
     }
 
     private static void validateCommittedEnvelope(byte[] bytes) throws Exception {
@@ -150,7 +152,8 @@ public class RasdBackupDocumentPlugin extends Plugin {
             throw new IllegalArgumentException();
         JSONObject password = obj.getJSONObject("password");
         exactKeys(password, "salt", "iterations", "wrappedKey");
-        if (password.getString("salt").isEmpty() || password.getInt("iterations") <= 0)
+        if (!(obj.get("createdAt") instanceof String) || !(password.get("salt") instanceof String)
+            || !password.getString("salt").matches("[A-Za-z0-9_-]{22}") || password.getInt("iterations") != 600000)
             throw new IllegalArgumentException();
         encryptedPart(password.getJSONObject("wrappedKey"));
         encryptedPart(obj.getJSONObject("recovery"));
