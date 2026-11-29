@@ -410,9 +410,9 @@ if (!localOnly) {
     manifest = manifest.replaceAll(' android:dataExtractionRules="@xml/rasd_no_transfer"', "");
   }
   writeFileSync(manifestPath, manifest);
-  for (const className of ["RasdPeriodicBackupSchedule.java", "RasdPeriodicBackupScheduler.java", "RasdPeriodicBackupJobService.java"]) {
-    rmSync("android/app/src/main/java/app/lovable/rasd/local/" + className, { force: true });
-  }
+  // The entire app.lovable.rasd.local package is the isolated offline APK.
+  // Remove it from a hosted build so no local plugin has dangling references.
+  rmSync("android/app/src/main/java/app/lovable/rasd/local", { recursive: true, force: true });
   rmSync("android/app/src/main/res/xml/rasd_no_backup.xml", { force: true });
   rmSync("android/app/src/main/res/xml/rasd_no_transfer.xml", { force: true });
 }
