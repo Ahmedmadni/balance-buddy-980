@@ -36,7 +36,8 @@ final class RasdPeriodicBackupScheduler {
         JobInfo initial = new JobInfo.Builder(RasdPeriodicBackupSchedule.INITIAL_JOB_ID, service)
                 .setPersisted(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_NONE)
-                .setOverrideDeadline(30_000L)
+                .setMinimumLatency(10_000L)
+                .setOverrideDeadline(5 * 60_000L)
                 .build();
         if (scheduler.schedule(initial) != JobScheduler.RESULT_SUCCESS) {
             cancelAll(context);
