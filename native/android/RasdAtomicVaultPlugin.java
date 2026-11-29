@@ -21,6 +21,40 @@ import java.nio.charset.StandardCharsets;
 @CapacitorPlugin(name = "RasdAtomicVault")
 public class RasdAtomicVaultPlugin extends Plugin {
     private static final Object LOCK = new Object();
+    /** Read an immutable committed encrypted snapshot under the same lock
+     * as native slot writes. Never interpret an interrupted save as ready.
+     * The lock is released before any slow external provider operation.
+     */
+    static byte[] committedBackupSnapshot(android.content.Context context, int maxBytes) throws Exception {
+        synchronized (LOCK) {
+            byte[] primary = readBackupSlot(new File(context.getFilesDir(), "rasd-private-v1.json"), maxBytes);
+            byte[] pending = readBackupSlot(new File(context.getFilesDir(), "rasd-private-pending-v1.json"), maxBytes);
+            if (primary == null || (pending != null && !java.util.Arrays.equals(primary, pending)))
+                throw new IllegalStateException("Vault not committed");
+            return primary;
+        }
+    }
+
+    private static byte[] readBackupSlot(File file, int maxBytes) throws Exception {
+        try (FileInputStream in = new FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                if (count > maxBytes - out.size()) throw new IllegalStateException("Vault too large");
+                out.write(buffer, 0, count);
+            }
+            return out.toByteArray();
+        } catch (java.io.FileNotFoundException e) {
+            try { Os.stat(file.getAbsolutePath()); }
+            catch (android.system.ErrnoException errno) {
+                if (errno.errno == OsConstants.ENOENT) return null;
+                throw errno;
+            }
+            throw e;
+        }
+    }
+
     private File target(PluginCall call) {
         String name = call.getString("name", "");
         switch (name) {

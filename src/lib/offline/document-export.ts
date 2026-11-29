@@ -7,6 +7,7 @@ interface DocumentBridge {
   folderStatus(): Promise<unknown>;
   chooseFolder(): Promise<unknown>;
   clearFolder(): Promise<unknown>;
+  saveToFolder(): Promise<unknown>;
 }
 const bridge = registerPlugin<DocumentBridge>("RasdBackupDocument");
 
@@ -70,4 +71,16 @@ export async function clearBackupFolder(): Promise<void> {
   requireFolderBridge();
   if (validateFolderStatus(await bridge.clearFolder()) !== "none")
     throw new Error("لم يؤكد Android إلغاء إذن المجلد.");
+}
+
+export function validateFolderWrite(value: unknown): number {
+  if (typeof value === "object" && value !== null && "status" in value && value.status === "verified"
+      && "bytes" in value && typeof value.bytes === "number" && Number.isSafeInteger(value.bytes)
+      && value.bytes > 0 && value.bytes <= 32 * 1024 * 1024) return value.bytes;
+  throw new Error("لم يؤكد Android كتابة النسخة في المجلد.");
+}
+
+export async function saveCommittedBackupToFolder(): Promise<number> {
+  requireFolderBridge();
+  return validateFolderWrite(await bridge.saveToFolder());
 }

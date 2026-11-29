@@ -23,7 +23,7 @@ import {
 import { AppPatternGrid } from "./AppPatternGrid";
 import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
-import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, type BackupFolderStatus } from "../src/lib/offline/document-export";
+import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, saveCommittedBackupToFolder, type BackupFolderStatus } from "../src/lib/offline/document-export";
 import {
   enrollAppLock, removeAppLock, unlockAppLock, probeAppLock, invalidateAppLocks,
   supportsAppLockPlatform, validAppCredential, type AppLockMethod, type AppLockProbe,
@@ -592,6 +592,15 @@ function OfflineRasd() {
         : "أُلغيت عملية الحفظ؛ لم تعتمد نسخة جديدة.");
     });
   }
+  function saveToChosenFolder() {
+    void action(async () => {
+      const session = opened.current, epoch = lockEpoch.current;
+      if (!session) throw new Error("افتح الخزنة أولًا.");
+      await saveCommittedBackupToFolder();
+      if (lockEpoch.current !== epoch || opened.current !== session) return;
+      setInfo("تم حفظ نسخة جديدة في المجلد والتحقق من قراءتها. لا يثبت ذلك اكتمال الرفع السحابي.");
+    });
+  }
   function manageBackupFolder(clear: boolean) {
     void action(async () => {
       const session = opened.current, epoch = lockEpoch.current;
@@ -800,6 +809,7 @@ function OfflineRasd() {
             <h3>مجلد النسخ الدورية</h3>
             <p className="muted">اختيار المجلد يحفظ إذن القراءة والكتابة فقط. النسخ الدوري لم يُفعّل بعد، ويمكن إلغاء الإذن دون حذف الملفات.</p>
             <p>{folderStatus === "granted" ? "إذن المجلد محفوظ" : folderStatus === "revoked" ? "إذن المجلد غير متاح؛ ألغِه ثم اختر مجلدًا جديدًا" : folderStatus === "none" ? "لم يُحدد مجلد" : "حالة الإذن غير مؤكدة"}</p>
+            {folderStatus === "granted" && <button className="secondary full" disabled={busy||!file} onClick={saveToChosenFolder}>حفظ نسخة في المجلد الآن</button>}
             {folderStatus === "none"
               ? <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(false)}>اختيار مجلد النسخ</button>
               : <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(true)}>إلغاء إذن مجلد النسخ</button>}
