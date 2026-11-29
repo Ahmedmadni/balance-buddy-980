@@ -3,7 +3,7 @@
  * is registered in the real manifest (not only in web/router configuration).
  * Called by android:sync and android:sync:prod.
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const localOnly = process.env.CAP_LOCAL_ONLY === "1";
@@ -112,6 +112,20 @@ if (!activitySource.includes("FLAG_SECURE")) {
     }
 `);
   writeFileSync(activityJava, activitySource);
+}
+
+// Capture only the original cloud backup attributes before applying
+// stricter local-only rules. This lets a later hosted build restore them.
+const localManifestStatePath = "android/.rasd-local-manifest-state.json";
+if (localOnly && !existsSync(localManifestStatePath)) {
+  const applicationTag = manifest.match(/<application\b[^>]*>/)?.[0];
+  if (!applicationTag) throw new Error("Android application element missing");
+  const original = {};
+  for (const name of ["allowBackup", "fullBackupContent", "dataExtractionRules"]) {
+    const match = applicationTag.match(new RegExp('android:' + name + '\\s*=\\s*"([^"]*)"'));
+    original[name] = match ? match[1] : null;
+  }
+  writeFileSync(localManifestStatePath, JSON.stringify(original));
 }
 
 // Local financial data and recovery codes must never enter screenshots or
@@ -337,4 +351,68 @@ if (localOnly) {
       "registerPlugin(RasdAppLockPlugin.class);\n        registerPlugin(RasdBackupDocumentPlugin.class);");
     writeFileSync(activityJava, activitySource);
   }
+}
+
+// Persisted optional backup scheduling is installed only in the isolated
+// local APK. The legacy hosted application never receives this service.
+if (localOnly) {
+  for (const [sourcePath, className] of [
+    ["native/android/RasdPeriodicBackupSchedule.java", "RasdPeriodicBackupSchedule.java"],
+    ["native/android/RasdPeriodicBackupScheduler.java", "RasdPeriodicBackupScheduler.java"],
+    ["native/android/RasdPeriodicBackupJobService.java", "RasdPeriodicBackupJobService.java"],
+  ]) {
+    const source = readFileSync(sourcePath, "utf8");
+    if (!source.startsWith("package " + nativePackage + ";"))
+      throw new Error(className + " package mismatch");
+    writeFileSync("android/app/src/main/java/" + javaPackagePath + "/" + className, source);
+  }
+  manifest = readFileSync(manifestPath, "utf8");
+  if (!manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED')) {
+    manifest = manifest.replace("<application",
+      '<!-- RASD_LOCAL_PERIODIC_BOOT_PERMISSION -->\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application');
+  }
+  const serviceName = nativePackage + ".RasdPeriodicBackupJobService";
+  if (!manifest.includes('android:name="' + serviceName + '"')) {
+    const service = '    <service android:name="' + serviceName +
+      '" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />';
+    if (!manifest.includes("</application>")) throw new Error("Android application closing tag missing");
+    manifest = manifest.replace("</application>", service + "\n    </application>");
+  }
+  if (!manifest.includes('android.permission.RECEIVE_BOOT_COMPLETED') ||
+      !manifest.includes('android:name="' + serviceName + '"') ||
+      !manifest.includes('android:permission="android.permission.BIND_JOB_SERVICE"'))
+    throw new Error("Cannot register persisted local periodic backup service");
+  writeFileSync(manifestPath, manifest);
+}
+
+if (!localOnly) {
+  // Do not leak the offline-only persisted worker into the hosted/cloud APK,
+  // even when developers build both variants in the same working directory.
+  manifest = readFileSync(manifestPath, "utf8");
+  manifest = manifest.replace(/^\s*<service\b[^>]*android:name="app\.lovable\.rasd\.local\.RasdPeriodicBackupJobService"[^>]*\/>\s*$/m, "");
+  manifest = manifest.replace(/^\s*<!-- RASD_LOCAL_PERIODIC_BOOT_PERMISSION -->\s*<uses-permission\b[^>]*android:name="android\.permission\.RECEIVE_BOOT_COMPLETED"[^>]*\/>\s*$/m, "");
+  // Restore the exact cloud backup attributes captured before local-only
+  // generation, preserving any pre-existing hosted-app policy.
+  if (existsSync(localManifestStatePath)) {
+    const original = JSON.parse(readFileSync(localManifestStatePath, "utf8"));
+    manifest = manifest.replace(/<application\b[^>]*>/, tag => {
+      for (const name of ["allowBackup", "fullBackupContent", "dataExtractionRules"]) {
+        tag = tag.replace(new RegExp('\\s+android:' + name + '\\s*=\\s*"[^"]*"'), "");
+        if (original[name] !== null)
+          tag = tag.replace("<application", '<application android:' + name + '="' + original[name] + '"');
+      }
+      return tag;
+    });
+    rmSync(localManifestStatePath, { force: true });
+  } else {
+    manifest = manifest.replaceAll(' android:allowBackup="false"', "");
+    manifest = manifest.replaceAll(' android:fullBackupContent="@xml/rasd_no_backup"', "");
+    manifest = manifest.replaceAll(' android:dataExtractionRules="@xml/rasd_no_transfer"', "");
+  }
+  writeFileSync(manifestPath, manifest);
+  for (const className of ["RasdPeriodicBackupSchedule.java", "RasdPeriodicBackupScheduler.java", "RasdPeriodicBackupJobService.java"]) {
+    rmSync("android/app/src/main/java/app/lovable/rasd/local/" + className, { force: true });
+  }
+  rmSync("android/app/src/main/res/xml/rasd_no_backup.xml", { force: true });
+  rmSync("android/app/src/main/res/xml/rasd_no_transfer.xml", { force: true });
 }
