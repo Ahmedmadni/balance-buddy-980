@@ -37,3 +37,6 @@ python3 scripts/android-offline-vault-persistence.py "$APK"
 
 # Verify actual user-selected SAF output, not merely the restore picker.
 python3 scripts/android-offline-document-export.py
+
+# Real tree permission, process restart and revocation with a synthetic document.
+python3 scripts/android-offline-backup-folder.py
