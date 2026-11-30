@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, walletBalanceMinor, type LocalLedger, type LocalWallet,
+  emptyLedger, parseSAR, ledgerBalances, appendTransfer, type LocalLedger, type LocalWallet,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -22,7 +22,7 @@ import {
 } from "../src/lib/offline/device-unlock";
 import { AppPatternGrid } from "./AppPatternGrid";
 import { LocalReports } from "./LocalReports";
-import { localCivilDate } from "../src/lib/offline/report-periods";
+import { localCivilDate, formatReportMinor } from "../src/lib/offline/report-periods";
 import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
 import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, saveCommittedBackupToFolder, getPeriodicConsent, configurePeriodicConsent, type BackupFolderStatus, type PeriodicConsent } from "../src/lib/offline/document-export";
@@ -37,7 +37,7 @@ type Stage = "loading" | "setup" | "locked" | "open" | "show-recovery" | "recove
 type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports";
 const today = () => localCivilDate(new Date());
 const stamp = () => new Date().toISOString();
-const fmt = (halalas: number) => (halalas / 100).toLocaleString("en-US", {
+const fmt = (halalas: number) => Number.isSafeInteger(halalas) ? formatReportMinor(halalas) : (halalas / 100).toLocaleString("en-US", {
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 }) + " ر.س";
 const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر تنفيذ العملية على الجهاز.";
@@ -94,7 +94,7 @@ function OfflineRasd() {
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
   const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number } | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
   const [importing, setImporting] = useState<RasdVaultFile | null>(null);
   const [importPassword, setImportPassword] = useState("");
@@ -120,6 +120,11 @@ function OfflineRasd() {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [wallet, setWallet] = useState("");
+  const [transferFrom, setTransferFrom] = useState("");
+  const [transferTo, setTransferTo] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferNote, setTransferNote] = useState("");
+  const [transferDate, setTransferDate] = useState(today);
   const [kind, setKind] = useState<"income" | "expense">("expense");
   const [direction, setDirection] = useState<"owed_to_me" | "i_owe">("owed_to_me");
   const [date, setDate] = useState(today());
@@ -132,6 +137,7 @@ function OfflineRasd() {
     clearImport();
     setVerify(""); setRecoveryInput(""); setImportPassword(""); setImportConfirm(""); setCurrentMaster(""); setDeviceMaster("");
     setName(""); setAmount(""); setNote(""); setWallet("");
+    setTransferFrom(""); setTransferTo(""); setTransferAmount(""); setTransferNote(""); setTransferDate(today());
     setKind("expense"); setDirection("owed_to_me"); setDate(today()); setDueDate("");
     setInfo(""); setError("");
     setPeriodicConsent(null);
@@ -304,6 +310,7 @@ function OfflineRasd() {
         wallets: unlocked.ledger.wallets.length,
         entries: unlocked.ledger.entries.length,
         debts: unlocked.ledger.debts.length,
+        ...(unlocked.ledger.schema === "rasd-ledger-v2" ? {transfers: unlocked.ledger.transfers.length} : {}),
       });
       setPassword("");
       setRecoveryInput("");
@@ -541,6 +548,17 @@ function OfflineRasd() {
       }] });
     });
   }
+  function addTransfer() {
+    void action(async () => {
+      const next = appendTransfer(ledger, {
+        id: crypto.randomUUID(), fromWalletId: transferFrom, toWalletId: transferTo,
+        amountMinor: parseSAR(transferAmount), note: transferNote.trim(),
+        date: transferDate, createdAt: stamp(),
+      });
+      await commit(next);
+      setTransferFrom(""); setTransferTo(""); setTransferAmount(""); setTransferNote(""); setTransferDate(today());
+    });
+  }
   function addDebt() {
     void action(async () => {
       if (!name.trim()) throw new Error("أدخل اسم الطرف.");
@@ -687,13 +705,14 @@ function OfflineRasd() {
     <Field label={importMethod==="password"?"كلمة مرور النسخة":"رمز استرداد النسخة"}><input disabled={busy} type="password" value={importPassword} onChange={e=>{importRevision.current++;setImportPassword(e.target.value);setImportPreview(null);setImportConfirm("");}}/></Field>
     <button className="secondary full" disabled={busy||!importPassword} onClick={previewBackup}>فحص ومعاينة النسخة</button>
     {!!importPreview && <>
-      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
+      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
       {!!file && <Field label="كلمة المرور الرئيسية للخزنة الحالية"><input disabled={busy} type="password" autoComplete="current-password" value={importMaster} onChange={e=>setImportMaster(e.target.value)}/></Field>}
       <Field label="للتأكيد، اكتب «استبدال» أو RESTORE"><input disabled={busy} value={importConfirm} onChange={e=>setImportConfirm(e.target.value)} /></Field>
       <button className="danger full" disabled={busy||!isRestoreConfirmation(importConfirm)||!!file&&!importMaster} onClick={restoreBackup}><FileUp size={18}/> استعادة النسخة المشفرة</button>
     </>}
   </>;
-  const totalBalance = ledger.wallets.reduce((sum,w) => sum + walletBalanceMinor(w, ledger.entries),0);
+  const balances = ledgerBalances(ledger);
+  const totalBalance = balances.totalMinor;
   const owed = ledger.debts.filter(d=>d.direction==="owed_to_me").reduce((s,d)=>s+d.amountMinor,0);
   const payable = ledger.debts.filter(d=>d.direction==="i_owe").reduce((s,d)=>s+d.amountMinor,0);
   const loginSection = stage === "setup" || stage === "locked" || stage === "show-recovery";
@@ -731,7 +750,7 @@ function OfflineRasd() {
         <button className="secondary full" disabled={busy} onClick={checkRecoveryCandidate}>فحص وفك تشفير النسخة المحددة</button>
         {!!verifiedSummary && <>
           <div className="message good" role="status">
-            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون.
+            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}.
             تحقق من عدد السجلات قبل استبدال الملف الرئيسي.
           </div>
           <Field label="للتأكيد اكتب «اعتماد»"><input value={recoveryDecision} onChange={e=>setRecoveryDecision(e.target.value)}/></Field>
@@ -796,7 +815,18 @@ function OfflineRasd() {
           <Field label="اسم المحفظة"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
           <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
           <button className="primary full" disabled={busy} onClick={addWallet}><Plus size={18}/> إضافة محفظة</button>
-          {ledger.wallets.map(w=><div className="item" key={w.id}><span>{w.name}</span><b>{fmt(walletBalanceMinor(w,ledger.entries))}</b></div>)}
+          {ledger.wallets.map(w=><div className="item" key={w.id}><span>{w.name}</span><b>{fmt(balances.walletMinor.get(w.id) ?? 0)}</b></div>)}
+          {ledger.wallets.length >= 2 && <details>
+            <summary>تحويل بين المحافظ</summary>
+            <p>تسجيل محلي فقط، لا ينفذ تحويلًا بنكيًا ولا يدخل في الإيرادات والمصروفات. قد يصبح الرصيد سالبًا.</p>
+            <Field label="من محفظة"><select disabled={busy} value={transferFrom} onChange={e=>{setTransferFrom(e.target.value);if(e.target.value===transferTo)setTransferTo("");}}><option value="">اختر المصدر</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            <Field label="إلى محفظة"><select disabled={busy} value={transferTo} onChange={e=>setTransferTo(e.target.value)}><option value="">اختر الوجهة</option>{ledger.wallets.filter(w=>w.id!==transferFrom).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            <Field label="مبلغ التحويل بالريال"><input disabled={busy} inputMode="decimal" value={transferAmount} onChange={e=>setTransferAmount(e.target.value)}/></Field>
+            <Field label="تاريخ التحويل"><input disabled={busy} type="date" value={transferDate} onChange={e=>setTransferDate(e.target.value)}/></Field>
+            <Field label="بيان التحويل"><input disabled={busy} maxLength={400} value={transferNote} onChange={e=>setTransferNote(e.target.value)}/></Field>
+            <button className="primary full" disabled={busy||!transferFrom||!transferTo||transferFrom===transferTo||!transferAmount.trim()} onClick={addTransfer}>حفظ التحويل محليًا</button>
+          </details>}
+          {!!ledger.transfers?.length && <><h3>التحويلات الداخلية</h3>{ledger.transfers.slice().reverse().map(t=><div className="item" key={t.id}><span>من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}<small>{t.date}{t.note ? " • "+t.note : ""}</small></span><b>{fmt(t.amountMinor)}</b></div>)}</>}
         </section>}
         {tab === "entries" && <section className="panel"><h2><ArrowUpRight size={22}/> الحركات المالية</h2>
           <Field label="المحفظة"><select value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>

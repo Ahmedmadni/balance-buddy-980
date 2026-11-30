@@ -1,9 +1,9 @@
 import { parseVaultFile, unlockWithPassword, unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault } from "./crypto";
-import { walletBalanceMinor } from "./ledger";
+import { ledgerBalances } from "./ledger";
 import { commitVaultFiles, inspectVaultFiles, type VaultFiles } from "./vault-transaction";
 
 export type BackupCredential = { kind: "password" | "recovery"; secret: string };
-export type BackupSummary = { wallets: number; entries: number; debts: number; balanceMinor: number; currency: "SAR" };
+export type BackupSummary = { wallets: number; entries: number; debts: number; balanceMinor: number; currency: "SAR"; transfers?: number };
 export type BackupPreview = { fingerprint: string; summary: BackupSummary };
 export interface RestoreSafetyCopy {
   read(): Promise<string | null>;
@@ -26,7 +26,8 @@ function summarize(opened: OpenedVault): BackupSummary {
     wallets: ledger.wallets.length,
     entries: ledger.entries.length,
     debts: ledger.debts.length,
-    balanceMinor: ledger.wallets.reduce((sum,w) => sum + walletBalanceMinor(w,ledger.entries),0),
+    balanceMinor: ledgerBalances(ledger).totalMinor,
+    ...(ledger.schema === "rasd-ledger-v2" ? { transfers: ledger.transfers.length } : {}),
     currency: "SAR",
   };
 }

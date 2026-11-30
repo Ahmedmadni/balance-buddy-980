@@ -145,21 +145,22 @@ def main():
     wait_text("التقارير المالية المحلية")
     scroll_find("لا توجد حركات في الفترة المحددة.")
     assert envelope() == saved, "Opening a report rewrote the vault"
-    # Return via the fixed home control when the report button is above the fold.
-    for _ in range(8):
-        node = find_text(nodes(), "العودة إلى الرئيسية")
-        if node is not None:
-            tap(node)
-            break
-        view = next((n for n in nodes() if visible(n) and n.get("class") == "android.webkit.WebView"), None)
-        assert view is not None, "Expected app WebView"
-        x1,y1,x2,y2 = [int(v) for v in re.findall(r"\d+", view.get("bounds", ""))]
-        x = (x1+x2)//2
-        shell("input", "swipe", str(x), str(y1+int((y2-y1)*.3)), str(x), str(y1+int((y2-y1)*.82)), "450")
-        time.sleep(.5)
+    # Report content can scroll under the sticky masthead. The XML from
+    # CI showed that the apparent back button was partly behind it, so
+    # return using the actual fixed home tab (rightmost in the RTL layout).
+    ns = nodes()
+    node = next((n for n in ns if visible(n) and n.get("class") == "android.widget.Button"
+                 and n.get("text") == "تبويب الرئيسية" and n.get("enabled") == "true"), None)
+    if node is not None:
+        tap(node)
     else:
-        raise AssertionError("Cannot return from local reports")
+        view = next(n for n in ns if visible(n) and n.get("class") == "android.webkit.WebView")
+        x1,y1,x2,y2 = [int(v) for v in re.findall(r"\d+", view.get("bounds", ""))]
+        shell("input", "tap", str(x1+round((x2-x1)*.9)), str(y2-round((y2-y1)*.04)))
+        time.sleep(.5)
     wait_text("إجمالي أرصدة المحافظ")
+    wait_text("1,234.56")
+    assert envelope() == saved, "Returning from reports changed the vault"
     wallet_tab()
     wait_text(WALLET)
     assert envelope() == saved, "Reopening unexpectedly rewrote the committed snapshot"

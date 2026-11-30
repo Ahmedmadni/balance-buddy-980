@@ -11,10 +11,19 @@ export interface LocalDebt {
   id: string; person: string; direction: "owed_to_me" | "i_owe";
   amountMinor: number; note: string; dueDate: string | null; createdAt: string;
 }
-export interface LocalLedger {
-  schema: "rasd-ledger-v1"; currency: "SAR";
-  wallets: LocalWallet[]; entries: LocalEntry[]; debts: LocalDebt[];
+export interface LocalTransfer {
+  id: string; fromWalletId: string; toWalletId: string;
+  amountMinor: number; note: string; date: string; createdAt: string;
 }
+type LedgerRecords = {
+  currency: "SAR"; wallets: LocalWallet[]; entries: LocalEntry[]; debts: LocalDebt[];
+};
+/** Old vaults remain readable. A new schema prevents older clients from
+ * silently ignoring transfers and displaying incorrect wallet balances. */
+export type LocalLedger = LedgerRecords & (
+  { schema: "rasd-ledger-v1"; transfers?: never } |
+  { schema: "rasd-ledger-v2"; transfers: LocalTransfer[] }
+);
 export const emptyLedger = (): LocalLedger => ({
   schema: "rasd-ledger-v1", currency: "SAR", wallets: [], entries: [], debts: [],
 });
@@ -27,7 +36,9 @@ const required = (v: unknown, max = 180) =>
 const isoDate = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 export function validateLedger(input: unknown): LocalLedger {
-  if (!isRecord(input) || input.schema !== "rasd-ledger-v1" ||
+  if (!isRecord(input) || !["rasd-ledger-v1", "rasd-ledger-v2"].includes(input.schema as string) ||
+      (input.schema === "rasd-ledger-v1" && "transfers" in input) ||
+      (input.schema === "rasd-ledger-v2" && (!Array.isArray(input.transfers) || input.transfers.length > 200000)) ||
       input.currency !== "SAR" || !Array.isArray(input.wallets) ||
       !Array.isArray(input.entries) || !Array.isArray(input.debts) ||
       input.wallets.length > 10000 || input.entries.length > 200000 ||
@@ -59,6 +70,19 @@ export function validateLedger(input: unknown): LocalLedger {
       throw new Error("سجل دين غير سليم.");
     ids.add(d.id as string);
   }
+  if (input.schema === "rasd-ledger-v2") {
+    for (const t of input.transfers as unknown[]) {
+      if (!isRecord(t) || !required(t.id, 80) || ids.has(t.id as string) ||
+          !walletIds.has(t.fromWalletId as string) || !walletIds.has(t.toWalletId as string) ||
+          t.fromWalletId === t.toWalletId || !minor(t.amountMinor) || t.amountMinor === 0 ||
+          typeof t.note !== "string" || t.note.length > 400 ||
+          !realDate(t.date) || !required(t.createdAt, 40))
+        throw new Error("بيانات تحويل غير سليمة.");
+      ids.add(t.id as string);
+    }
+    // Fail closed on unrepresentable balances before saving or unlocking v2.
+    exactBalances(input as unknown as LocalLedger);
+  }
   return input as unknown as LocalLedger;
 }
 export const walletBalanceMinor = (w: LocalWallet, entries: LocalEntry[]) =>
@@ -74,4 +98,51 @@ export function parseSAR(input: string): number {
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 100_000_000_000_00)
     throw new Error("المبلغ خارج الحدود المسموحة.");
   return amount;
+}
+
+function realDate(value: unknown): boolean {
+  if (typeof value !== "string" || !isoDate(value)) return false;
+  const n = Date.parse(value + "T00:00:00.000Z");
+  return Number.isFinite(n) && new Date(n).toISOString().slice(0, 10) === value;
+}
+function safeMinor(n: bigint): number {
+  if (n > BigInt(Number.MAX_SAFE_INTEGER) || n < BigInt(Number.MIN_SAFE_INTEGER))
+    throw new Error("الرصيد يتجاوز حدود الدقة الحسابية.");
+  return Number(n);
+}
+/** Calculate each wallet and the grand total exactly; a transfer is one record
+ * with equal debit/credit effects, never an income or expense entry. */
+function exactBalances(ledger: LocalLedger) {
+  const balances = new Map(ledger.wallets.map(w => [w.id, BigInt(w.openingMinor)]));
+  for (const e of ledger.entries) {
+    balances.set(e.walletId, balances.get(e.walletId)! +
+      (e.kind === "income" ? BigInt(e.amountMinor) : -BigInt(e.amountMinor)));
+  }
+  for (const t of ledger.transfers ?? []) {
+    const amount = BigInt(t.amountMinor);
+    balances.set(t.fromWalletId, balances.get(t.fromWalletId)! - amount);
+    balances.set(t.toWalletId, balances.get(t.toWalletId)! + amount);
+  }
+  let total = 0n;
+  const walletMinor = new Map<string, number>();
+  for (const [id, balance] of balances) {
+    walletMinor.set(id, safeMinor(balance));
+    total += balance;
+  }
+  return { walletMinor, totalMinor: safeMinor(total) };
+}
+/** Preserve legacy v1 calculation behavior until migration. */
+export function ledgerBalances(ledger: LocalLedger) {
+  if (ledger.schema === "rasd-ledger-v2") return exactBalances(ledger);
+  const walletMinor = new Map(ledger.wallets.map(w => [w.id, walletBalanceMinor(w, ledger.entries)]));
+  return { walletMinor, totalMinor: [...walletMinor.values()].reduce((sum, n) => sum + n, 0) };
+}
+/** Atomically append one transfer to a new ledger snapshot. No mutation, no
+ * artificial income or expense, and no bank operation. Negative balances
+ * are permitted, as with ordinary recorded expenses. */
+export function appendTransfer(ledger: LocalLedger, transfer: LocalTransfer): LocalLedger {
+  return validateLedger({
+    ...ledger, schema: "rasd-ledger-v2",
+    transfers: [...(ledger.transfers ?? []), {...transfer}],
+  });
 }
