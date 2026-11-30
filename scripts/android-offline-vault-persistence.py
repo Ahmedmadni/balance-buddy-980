@@ -229,7 +229,7 @@ def pick_backup(filename):
         item=wait_for(lambda ns: find_text(ns,filename),filename)
     tap(item)
 
-def reinstall_restore(apk,saved):
+def reinstall_restore(apk,saved,expected_preview=None):
     # Destructive operation is restricted to disposable CI Android emulators.
     assert os.environ.get("GITHUB_ACTIONS") == "true", "CI-only reinstall test"
     assert shell("getprop","ro.kernel.qemu").strip()=="1" or shell("getprop","ro.boot.qemu").strip()=="1", "Refusing uninstall on non-emulator"
@@ -253,6 +253,8 @@ def reinstall_restore(apk,saved):
     scroll_find("تم التحقق من النسخة")
     # The preview must match the known synthetic ledger before replacement.
     assert find_text(nodes(),"1,234.56") is not None, "Wrong restore preview balance"
+    if expected_preview is not None:
+        scroll_find(expected_preview)
     enter_labeled("للتأكيد", "RESTORE")
     tap(scroll_find("استعادة النسخة المشفرة"))
     wait_text("إجمالي أرصدة المحافظ")

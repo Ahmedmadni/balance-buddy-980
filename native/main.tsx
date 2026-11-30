@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, ledgerBalances, appendTransfer, type LocalLedger, type LocalWallet,
+  emptyLedger, parseSAR, ledgerBalances, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -125,6 +125,13 @@ function OfflineRasd() {
   const [transferAmount, setTransferAmount] = useState("");
   const [transferNote, setTransferNote] = useState("");
   const [transferDate, setTransferDate] = useState(today);
+  const [editingTransfer, setEditingTransfer] = useState<string | null>(null);
+  const [deletingTransfer, setDeletingTransfer] = useState<string | null>(null);
+  const transferDetails = useRef<HTMLDetailsElement>(null);
+  const clearTransferForm = useCallback(() => {
+    setTransferFrom(""); setTransferTo(""); setTransferAmount(""); setTransferNote(""); setTransferDate(today());
+    setEditingTransfer(null); setDeletingTransfer(null);
+  }, []);
   const [kind, setKind] = useState<"income" | "expense">("expense");
   const [direction, setDirection] = useState<"owed_to_me" | "i_owe">("owed_to_me");
   const [date, setDate] = useState(today());
@@ -137,7 +144,7 @@ function OfflineRasd() {
     clearImport();
     setVerify(""); setRecoveryInput(""); setImportPassword(""); setImportConfirm(""); setCurrentMaster(""); setDeviceMaster("");
     setName(""); setAmount(""); setNote(""); setWallet("");
-    setTransferFrom(""); setTransferTo(""); setTransferAmount(""); setTransferNote(""); setTransferDate(today());
+    clearTransferForm();
     setKind("expense"); setDirection("owed_to_me"); setDate(today()); setDueDate("");
     setInfo(""); setError("");
     setPeriodicConsent(null);
@@ -152,7 +159,7 @@ function OfflineRasd() {
     setLedger(emptyLedger());
     setPassword("");
     setStage(old => old === "open" ? "locked" : old === "show-recovery" ? "setup" : old);
-  }, [clearAppLockForm, clearImport]);
+  }, [clearAppLockForm, clearImport, clearTransferForm]);
 
   useEffect(() => {
     let active = true;
@@ -269,6 +276,7 @@ function OfflineRasd() {
   }
   function adopt(v: RasdVaultFile, value: OpenedVault) {
     clearAppLockForm();
+    clearTransferForm();
     opened.current?.keyBytes.fill(0);
     opened.current = value;
     fileRef.current = v;
@@ -548,15 +556,36 @@ function OfflineRasd() {
       }] });
     });
   }
+  function beginTransferEdit(t: LocalTransfer) {
+    if (busyRef.current || !opened.current) return;
+    setDeletingTransfer(null); setEditingTransfer(t.id);
+    setTransferFrom(t.fromWalletId); setTransferTo(t.toWalletId);
+    const amount = BigInt(t.amountMinor);
+    setTransferAmount(String(amount / 100n) + "." + String(amount % 100n).padStart(2,"0"));
+    setTransferDate(t.date); setTransferNote(t.note);
+    if (transferDetails.current) {
+      transferDetails.current.open = true;
+      transferDetails.current.scrollIntoView({block:"center"});
+    }
+  }
   function addTransfer() {
     void action(async () => {
-      const next = appendTransfer(ledger, {
-        id: crypto.randomUUID(), fromWalletId: transferFrom, toWalletId: transferTo,
-        amountMinor: parseSAR(transferAmount), note: transferNote.trim(),
-        date: transferDate, createdAt: stamp(),
-      });
+      const data = {fromWalletId: transferFrom, toWalletId: transferTo,
+        amountMinor: parseSAR(transferAmount), note: transferNote.trim(), date: transferDate};
+      const current = opened.current?.ledger;
+      if (!current) throw new Error("افتح الخزنة أولًا.");
+      const next = editingTransfer
+        ? correctTransfer(current, editingTransfer, data)
+        : appendTransfer(current, {...data, id: crypto.randomUUID(), createdAt: stamp()});
       await commit(next);
-      setTransferFrom(""); setTransferTo(""); setTransferAmount(""); setTransferNote(""); setTransferDate(today());
+      clearTransferForm();
+    });
+  }
+  function confirmTransferDelete(id: string) {
+    void action(async () => {
+      if (deletingTransfer !== id || !opened.current) throw new Error("أكد حذف التحويل أولًا.");
+      await commit(removeTransfer(opened.current.ledger,id));
+      clearTransferForm();
     });
   }
   function addDebt() {
@@ -816,17 +845,27 @@ function OfflineRasd() {
           <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
           <button className="primary full" disabled={busy} onClick={addWallet}><Plus size={18}/> إضافة محفظة</button>
           {ledger.wallets.map(w=><div className="item" key={w.id}><span>{w.name}</span><b>{fmt(balances.walletMinor.get(w.id) ?? 0)}</b></div>)}
-          {ledger.wallets.length >= 2 && <details>
+          {ledger.wallets.length >= 2 && <details ref={transferDetails}>
             <summary>تحويل بين المحافظ</summary>
+            {editingTransfer && <p role="status">تعديل تحويل قائم — لن تُنشأ حركة إضافية.</p>}
             <p>تسجيل محلي فقط، لا ينفذ تحويلًا بنكيًا ولا يدخل في الإيرادات والمصروفات. قد يصبح الرصيد سالبًا.</p>
             <Field label="من محفظة"><select disabled={busy} value={transferFrom} onChange={e=>{setTransferFrom(e.target.value);if(e.target.value===transferTo)setTransferTo("");}}><option value="">اختر المصدر</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
             <Field label="إلى محفظة"><select disabled={busy} value={transferTo} onChange={e=>setTransferTo(e.target.value)}><option value="">اختر الوجهة</option>{ledger.wallets.filter(w=>w.id!==transferFrom).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
             <Field label="مبلغ التحويل بالريال"><input disabled={busy} inputMode="decimal" value={transferAmount} onChange={e=>setTransferAmount(e.target.value)}/></Field>
             <Field label="تاريخ التحويل"><input disabled={busy} type="date" value={transferDate} onChange={e=>setTransferDate(e.target.value)}/></Field>
             <Field label="بيان التحويل"><input disabled={busy} maxLength={400} value={transferNote} onChange={e=>setTransferNote(e.target.value)}/></Field>
-            <button className="primary full" disabled={busy||!transferFrom||!transferTo||transferFrom===transferTo||!transferAmount.trim()} onClick={addTransfer}>حفظ التحويل محليًا</button>
+            <button className="primary full" disabled={busy||!transferFrom||!transferTo||transferFrom===transferTo||!transferAmount.trim()} onClick={addTransfer}>{editingTransfer ? "حفظ تعديل التحويل" : "حفظ التحويل محليًا"}</button>
+            {editingTransfer && <button className="secondary full" disabled={busy} onClick={clearTransferForm}>إلغاء تعديل التحويل</button>}
           </details>}
-          {!!ledger.transfers?.length && <><h3>التحويلات الداخلية</h3>{ledger.transfers.slice().reverse().map(t=><div className="item" key={t.id}><span>من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}<small>{t.date}{t.note ? " • "+t.note : ""}</small></span><b>{fmt(t.amountMinor)}</b></div>)}</>}
+          {!!ledger.transfers?.length && <><h3>التحويلات الداخلية</h3>{ledger.transfers.slice().reverse().map(t=><div key={t.id}>
+            <div className="item"><span>من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}<small>{t.date}{t.note ? " • "+t.note : ""}</small></span><b>{fmt(t.amountMinor)}</b></div>
+            <button className="secondary" disabled={busy||deletingTransfer!==null} onClick={()=>beginTransferEdit(t)}>تعديل التحويل</button>{" "}
+            <button className="subtle" disabled={busy||editingTransfer!==null||deletingTransfer!==null} onClick={()=>setDeletingTransfer(t.id)}>حذف التحويل</button>
+            {deletingTransfer===t.id && <div className="secondary-panel"><p role="alert">هل تريد حذف تحويل {fmt(t.amountMinor)} من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}؟ سيُلغى أثره على الرصيدين معًا.</p>
+              <button className="danger full" disabled={busy} onClick={()=>confirmTransferDelete(t.id)}>تأكيد حذف التحويل</button>
+              <button className="secondary full" disabled={busy} onClick={()=>setDeletingTransfer(null)}>إلغاء الحذف</button>
+            </div>}
+          </div>)}</>}
         </section>}
         {tab === "entries" && <section className="panel"><h2><ArrowUpRight size={22}/> الحركات المالية</h2>
           <Field label="المحفظة"><select value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import time
+import sys
 
 spec = importlib.util.spec_from_file_location("persistence", Path(__file__).with_name("android-offline-vault-persistence.py"))
 p = importlib.util.module_from_spec(spec)
@@ -76,7 +77,7 @@ def reopen():
     p.wait_text("إجمالي أرصدة المحافظ")
     p.wait_text("1,234.56")
 
-def main():
+def main(apk=None):
     assert os.environ.get("GITHUB_ACTIONS")=="true", "CI only"
     assert p.shell("getprop","ro.kernel.qemu").strip()=="1" or p.shell("getprop","ro.boot.qemu").strip()=="1"
     assert p.shell("settings","get","global","wifi_on").strip()=="0"
@@ -109,6 +110,14 @@ def main():
     locate("لا توجد حركات في الفترة المحددة.")
     assert p.envelope()==after, "Read-only report changed transfer snapshot"
     print("PASS: actual offline wallet transfer preserves total, updates both wallet balances after restart, and does not enter current income/expense report.")
+    if apk is not None:
+        p.reinstall_restore(apk,after,expected_preview="1 تحويلات")
+        p.wallet_tab()
+        assert_wallet_balance(p.WALLET,"1,000.00 ر.س")
+        assert_wallet_balance(SECOND,"234.56 ر.س")
+        locate("التحويلات الداخلية")
+        assert p.envelope()==after, "Restored v2 ledger changed"
+        print("PASS: real Android picker restores encrypted v2 transfer after reinstall, with both balances and exact snapshot preserved.")
 
 if __name__=="__main__":
-    main()
+    main(sys.argv[1] if len(sys.argv)>1 else None)

@@ -146,3 +146,20 @@ export function appendTransfer(ledger: LocalLedger, transfer: LocalTransfer): Lo
     transfers: [...(ledger.transfers ?? []), {...transfer}],
   });
 }
+
+/** Replace the financial effect of an existing transfer in one snapshot.
+ * Preserve identity and creation time; validate both sides before writing. */
+export type TransferCorrection = Pick<LocalTransfer, "fromWalletId" | "toWalletId" | "amountMinor" | "note" | "date">;
+export function correctTransfer(ledger: LocalLedger, id: string, correction: TransferCorrection): LocalLedger {
+  if (ledger.schema !== "rasd-ledger-v2" || !ledger.transfers.some(t => t.id === id))
+    throw new Error("التحويل المطلوب غير موجود.");
+  const {fromWalletId, toWalletId, amountMinor, note, date} = correction;
+  return validateLedger({...ledger, transfers: ledger.transfers.map(t => t.id === id
+    ? {...t, fromWalletId, toWalletId, amountMinor, note, date} : t)});
+}
+/** Remove both sides simultaneously, retain v2 even for an empty history. */
+export function removeTransfer(ledger: LocalLedger, id: string): LocalLedger {
+  if (ledger.schema !== "rasd-ledger-v2" || !ledger.transfers.some(t => t.id === id))
+    throw new Error("التحويل المطلوب غير موجود.");
+  return validateLedger({...ledger, transfers: ledger.transfers.filter(t => t.id !== id)});
+}
