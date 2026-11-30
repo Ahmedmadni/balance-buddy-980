@@ -151,8 +151,12 @@ def main():
         if node is not None:
             tap(node)
             break
-        shell("input", "keyevent", "92")
-        time.sleep(.4)
+        view = next((n for n in nodes() if visible(n) and n.get("class") == "android.webkit.WebView"), None)
+        assert view is not None, "Expected app WebView"
+        x1,y1,x2,y2 = [int(v) for v in re.findall(r"\d+", view.get("bounds", ""))]
+        x = (x1+x2)//2
+        shell("input", "swipe", str(x), str(y1+int((y2-y1)*.3)), str(x), str(y1+int((y2-y1)*.82)), "450")
+        time.sleep(.5)
     else:
         raise AssertionError("Cannot return from local reports")
     wait_text("إجمالي أرصدة المحافظ")
