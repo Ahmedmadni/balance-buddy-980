@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { reportPeriod, summarizeReport } from "./report-periods";
+import { reportPeriod, summarizeReport, localCivilDate, reportPreviewRange, inclusiveReportEnd, formatReportMinor } from "./report-periods";
 import type { LocalEntry } from "./ledger";
 
 const entry = (id: string, date: string, kind: LocalEntry["kind"], amountMinor: number): LocalEntry =>
@@ -47,5 +47,28 @@ describe("local cash movement aggregation", () => {
     expect(() => summarizeReport([entry("x", "2026-11-31", "income", 1)], range)).toThrow();
     expect(() => summarizeReport([entry("x", "2026-11-22", "income", 1.5)], range)).toThrow();
     expect(() => summarizeReport([], { start: range.endExclusive, endExclusive: range.start })).toThrow();
+  });
+});
+
+describe("report presentation contract", () => {
+  test("local calendar date and no future-dated entries in current preview", () => {
+    expect(localCivilDate(new Date(2026, 10, 30, 0, 5))).toBe("2026-11-30");
+    const range = reportPreviewRange("2026-11-30", "weekly");
+    expect(range).toEqual({start:"2026-11-29", endExclusive:"2026-12-01"});
+    expect(inclusiveReportEnd(range)).toBe("2026-11-30");
+    expect(summarizeReport([entry("today","2026-11-30","income",101),
+      entry("future","2026-12-01","expense",99)],range)).toEqual({
+      incomeMinor:101, expenseMinor:0, netMinor:101, count:1});
+  });
+  test("closed month and annual preview stay within civil boundaries", () => {
+    expect(inclusiveReportEnd(reportPreviewRange("2024-03-01","monthly",true))).toBe("2024-02-29");
+    expect(reportPreviewRange("2026-01-01","annual")).toEqual({start:"2026-01-01",endExclusive:"2026-01-02"});
+    expect(reportPreviewRange("2026-11-30","weekly",true,1)).toEqual({start:"2026-11-23",endExclusive:"2026-11-30"});
+  });
+  test("formats exact signed halalas without floating point rounding", () => {
+    expect(formatReportMinor(0)).toBe("0.00 ر.س");
+    expect(formatReportMinor(-1)).toBe("-0.01 ر.س");
+    expect(formatReportMinor(Number.MAX_SAFE_INTEGER)).toBe("90,071,992,547,409.91 ر.س");
+    expect(() => formatReportMinor(0.5)).toThrow();
   });
 });

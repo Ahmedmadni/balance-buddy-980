@@ -141,6 +141,25 @@ def main():
     tap_text("فتح الخزنة")
     wait_text("إجمالي أرصدة المحافظ")
     wait_text("1,234.56")
+    tap(scroll_find("عرض التقارير المالية"))
+    wait_text("التقارير المالية المحلية")
+    scroll_find("لا توجد حركات في الفترة المحددة.")
+    assert envelope() == saved, "Opening a report rewrote the vault"
+    # Return via the fixed home control when the report button is above the fold.
+    for _ in range(8):
+        node = find_text(nodes(), "العودة إلى الرئيسية")
+        if node is not None:
+            tap(node)
+            break
+        view = next((n for n in nodes() if visible(n) and n.get("class") == "android.webkit.WebView"), None)
+        assert view is not None, "Expected app WebView"
+        x1,y1,x2,y2 = [int(v) for v in re.findall(r"\d+", view.get("bounds", ""))]
+        x = (x1+x2)//2
+        shell("input", "swipe", str(x), str(y1+int((y2-y1)*.3)), str(x), str(y1+int((y2-y1)*.82)), "450")
+        time.sleep(.5)
+    else:
+        raise AssertionError("Cannot return from local reports")
+    wait_text("إجمالي أرصدة المحافظ")
     wallet_tab()
     wait_text(WALLET)
     assert envelope() == saved, "Reopening unexpectedly rewrote the committed snapshot"
