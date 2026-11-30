@@ -69,3 +69,35 @@ export function summarizeReport(entries: readonly LocalEntry[], range: DateRange
   return { incomeMinor: safeMinor(income), expenseMinor: safeMinor(expense),
     netMinor: safeMinor(income - expense), count };
 }
+
+/** Local device calendar date, including around midnight in non-UTC zones. */
+export function localCivilDate(date: Date): string {
+  const value = [String(date.getFullYear()).padStart(4, "0"),
+    String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+  dateNumber(value);
+  return value;
+}
+
+/** An ongoing period is only a preview through the selected civil day. */
+export function reportPreviewRange(asOf: string, period: ReportPeriod,
+  previous = false, weekStartsOn = 0): DateRange {
+  const range = reportPeriod(asOf, period, previous, weekStartsOn);
+  return previous ? range : {
+    start: range.start,
+    endExclusive: dayString(Math.min(dateNumber(range.endExclusive), dateNumber(asOf) + DAY)),
+  };
+}
+
+export function inclusiveReportEnd(range: DateRange): string {
+  const start = dateNumber(range.start), end = dateNumber(range.endExclusive);
+  if (start >= end) throw new Error("نطاق التقرير غير صالح.");
+  return dayString(end - DAY);
+}
+
+/** Exact decimal formatting even near the safe integer limit. */
+export function formatReportMinor(amount: number): string {
+  if (!Number.isSafeInteger(amount)) throw new Error("مبلغ التقرير غير صالح.");
+  const n = BigInt(amount), absolute = n < 0n ? -n : n;
+  return (n < 0n ? "-" : "") + (absolute / 100n).toLocaleString("en-US")
+    + "." + (absolute % 100n).toString().padStart(2, "0") + " ر.س";
+}

@@ -141,6 +141,21 @@ def main():
     tap_text("فتح الخزنة")
     wait_text("إجمالي أرصدة المحافظ")
     wait_text("1,234.56")
+    tap(scroll_find("عرض التقارير المالية"))
+    wait_text("التقارير المالية المحلية")
+    scroll_find("لا توجد حركات في الفترة المحددة.")
+    assert envelope() == saved, "Opening a report rewrote the vault"
+    # Return via the fixed home control when the report button is above the fold.
+    for _ in range(8):
+        node = find_text(nodes(), "العودة إلى الرئيسية")
+        if node is not None:
+            tap(node)
+            break
+        shell("input", "keyevent", "92")
+        time.sleep(.4)
+    else:
+        raise AssertionError("Cannot return from local reports")
+    wait_text("إجمالي أرصدة المحافظ")
     wallet_tab()
     wait_text(WALLET)
     assert envelope() == saved, "Reopening unexpectedly rewrote the committed snapshot"
