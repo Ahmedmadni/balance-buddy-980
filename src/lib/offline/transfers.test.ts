@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendTransfer, emptyLedger, ledgerBalances, validateLedger, type LocalTransfer } from "./ledger";
+import { appendTransfer, correctTransfer, removeTransfer, emptyLedger, ledgerBalances, validateLedger, type LocalTransfer } from "./ledger";
 import { summarizeReport, reportPeriod } from "./report-periods";
 import { createVault, sealVault, unlockWithPassword } from "./crypto";
 import { previewEncryptedBackup } from "./backup-restore";
@@ -60,5 +60,39 @@ describe("atomic local transfers", () => {
       const preview=await previewEncryptedBackup(sealed,{kind:"password",secret:password});
       expect(preview.summary).toEqual({wallets:2,entries:0,debts:0,transfers:1,balanceMinor:12001,currency:"SAR"});
     } finally {created.keyBytes.fill(0);}
+  });
+});
+
+describe("transfer corrections", () => {
+  test("corrects both sides and preserves identity, timestamp, other records and total", () => {
+    const first=appendTransfer(legacy(),transfer());
+    const second=appendTransfer(first,transfer({id:"other",amountMinor:10}));
+    const corrected=correctTransfer(second,"t",{fromWalletId:"b",toWalletId:"a",amountMinor:100,note:"corrected",date:"2026-11-29"});
+    expect(corrected.transfers?.[0]).toEqual({...transfer(),fromWalletId:"b",toWalletId:"a",amountMinor:100,note:"corrected",date:"2026-11-29"});
+    expect(corrected.transfers?.[1]).toEqual(second.transfers?.[1]);
+    expect(second.transfers?.[0]).toEqual(transfer());
+    expect(ledgerBalances(corrected).walletMinor.get("a")).toBe(10091);
+    expect(ledgerBalances(corrected).walletMinor.get("b")).toBe(1910);
+    expect(ledgerBalances(corrected).totalMinor).toBe(12001);
+    expect(corrected.entries).toEqual([]);
+  });
+  test("deletion reverses the financial effect once and retains v2 even when empty", () => {
+    const original=appendTransfer(legacy(),transfer());
+    const removed=removeTransfer(original,"t");
+    expect(removed.schema).toBe("rasd-ledger-v2");
+    expect(removed.transfers).toEqual([]);
+    expect(original.transfers).toEqual([transfer()]);
+    expect(ledgerBalances(removed)).toEqual(ledgerBalances(legacy()));
+    expect(()=>removeTransfer(removed,"t")).toThrow();
+  });
+  test("rejects stale IDs and invalid corrections without mutating original snapshot", () => {
+    const old=legacy(), next=appendTransfer(old,transfer());
+    expect(()=>correctTransfer(old,"t",transfer())).toThrow();
+    expect(()=>removeTransfer(old,"t")).toThrow();
+    expect(()=>correctTransfer(next,"missing",transfer())).toThrow();
+    expect(()=>correctTransfer(next,"t",transfer({toWalletId:"a"}))).toThrow();
+    expect(()=>correctTransfer(next,"t",transfer({amountMinor:0}))).toThrow();
+    expect(()=>correctTransfer(next,"t",transfer({date:"2026-02-29"}))).toThrow();
+    expect(next.transfers).toEqual([transfer()]);
   });
 });

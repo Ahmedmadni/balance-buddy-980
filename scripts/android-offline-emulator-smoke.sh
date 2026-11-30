@@ -42,4 +42,4 @@ python3 scripts/android-offline-document-export.py
 python3 scripts/android-offline-backup-folder.py
 
 # Actual local transfer UI after legacy backup checks have completed.
-python3 scripts/android-offline-transfers.py
+python3 scripts/android-offline-transfers.py "$APK"
