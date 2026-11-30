@@ -57,17 +57,43 @@ def choose(label, option):
     p.tap(p.wait_for(selectable,"select option "+option))
 
 def assert_wallet_balance(wallet, expected):
-    locate(wallet)
+    # Anchor to the wallet list, not the identically named transfer-history
+    # entries. CI XML showed the actual rows off-screen after saving an edit.
+    locate("إضافة محفظة", control=True)
+
     def row_matches(ns):
-        name = next((n for n in ns if p.visible(n) and n.get("text")==wallet), None)
-        if name is None:
+        start = next((i for i,n in enumerate(ns) if n.get("text")=="إضافة محفظة"), None)
+        if start is None:
             return None
-        _,top,_,bottom=bounds(name)
-        # Both name and balance must occupy the same visual row; the
-        # transfer history may contain the same numeric amount elsewhere.
-        return next((n for n in ns if p.visible(n) and n.get("text")==expected
-                     and bounds(n)[1]<bottom and bounds(n)[3]>top), None)
-    p.wait_for(row_matches, "wallet balance "+wallet+" = "+expected)
+        end = next((i for i in range(start+1,len(ns))
+                    if ns[i].get("text")=="تحويل بين المحافظ"), None)
+        if end is None:
+            return None
+        rows = ns[start+1:end]
+        for i,name in enumerate(rows[:-1]):
+            value = rows[i+1]
+            if name.get("text")!=wallet or value.get("text")!=expected:
+                continue
+            if not p.visible(name) or not p.visible(value):
+                continue
+            _,top,_,bottom = bounds(name)
+            if bounds(value)[1]<bottom and bounds(value)[3]>top:
+                return value
+        return None
+
+    # The anchor may be near the bottom of the viewport. Scroll a small
+    # distance toward the list, keeping its accessibility order intact.
+    for _ in range(5):
+        ns = p.nodes()
+        if row_matches(ns) is not None:
+            return
+        view = next(n for n in ns if p.visible(n) and n.get("class")=="android.webkit.WebView")
+        x1,y1,x2,y2 = bounds(view)
+        x=(x1+x2)//2
+        h=y2-y1
+        p.shell("input","swipe",str(x),str(y1+int(.73*h)),str(x),str(y1+int(.48*h)),"450")
+        time.sleep(.4)
+    p.wait_for(row_matches, "wallet list balance "+wallet+" = "+expected)
 
 def reopen():
     p.start()
