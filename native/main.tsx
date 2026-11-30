@@ -128,6 +128,13 @@ function OfflineRasd() {
   const [editingTransfer, setEditingTransfer] = useState<string | null>(null);
   const [deletingTransfer, setDeletingTransfer] = useState<string | null>(null);
   const transferDetails = useRef<HTMLDetailsElement>(null);
+  // Keep the safe choice visible when Android WebView adds the confirmation
+  // below a scrolled transfer row. Focus never defaults to the destructive action.
+  const focusTransferDeleteCancel = useCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
+    node.focus({preventScroll:true});
+    node.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+  }, []);
   const clearTransferForm = useCallback(() => {
     setTransferFrom(""); setTransferTo(""); setTransferAmount(""); setTransferNote(""); setTransferDate(today());
     setEditingTransfer(null); setDeletingTransfer(null);
@@ -861,9 +868,9 @@ function OfflineRasd() {
             <div className="item"><span>من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}<small>{t.date}{t.note ? " • "+t.note : ""}</small></span><b>{fmt(t.amountMinor)}</b></div>
             <button className="secondary" disabled={busy||deletingTransfer!==null} onClick={()=>beginTransferEdit(t)}>تعديل التحويل</button>{" "}
             <button className="subtle" disabled={busy||editingTransfer!==null||deletingTransfer!==null} onClick={()=>setDeletingTransfer(t.id)}>حذف التحويل</button>
-            {deletingTransfer===t.id && <div className="secondary-panel"><p role="alert">هل تريد حذف تحويل {fmt(t.amountMinor)} من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}؟ سيُلغى أثره على الرصيدين معًا.</p>
+            {deletingTransfer===t.id && <div className="secondary-panel" role="group" aria-label="تأكيد حذف التحويل من الرصيدين"><p>هل تريد حذف تحويل {fmt(t.amountMinor)} من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}؟ سيُلغى أثره على الرصيدين معًا.</p>
               <button className="danger full" disabled={busy} onClick={()=>confirmTransferDelete(t.id)}>تأكيد حذف التحويل</button>
-              <button className="secondary full" disabled={busy} onClick={()=>setDeletingTransfer(null)}>إلغاء الحذف</button>
+              <button ref={focusTransferDeleteCancel} className="secondary full" disabled={busy} onClick={()=>setDeletingTransfer(null)}>إلغاء الحذف</button>
             </div>}
           </div>)}</>}
         </section>}
