@@ -110,6 +110,8 @@ def main(apk=None):
     locate("لا توجد حركات في الفترة المحددة.")
     assert p.envelope()==after, "Read-only report changed transfer snapshot"
     print("PASS: actual offline wallet transfer preserves total, updates both wallet balances after restart, and does not enter current income/expense report.")
+    # Exercise the real edit/cancel/delete controls on the restored or
+    # freshly reopened synthetic vault; never inject ledger records.
     if apk is not None:
         p.reinstall_restore(apk,after,expected_preview="1 تحويلات")
         p.wallet_tab()
@@ -118,6 +120,51 @@ def main(apk=None):
         locate("التحويلات الداخلية")
         assert p.envelope()==after, "Restored v2 ledger changed"
         print("PASS: real Android picker restores encrypted v2 transfer after reinstall, with both balances and exact snapshot preserved.")
+
+    reopen()
+    p.wallet_tab()
+    p.tap(locate("تعديل التحويل",control=True))
+    p.tap(locate("إلغاء تعديل التحويل",control=True))
+    assert p.envelope()==after, "Cancel edit changed vault"
+    p.tap(locate("تعديل التحويل",control=True))
+    # The existing amount is prefilled. Replace it using native key events.
+    locate("مبلغ التحويل بالريال")
+    edits=[n for n in p.nodes() if p.visible(n) and n.get("class")=="android.widget.EditText"
+           and n.get("text")=="234.56"]
+    assert len(edits)==1, "Expected one prefilled transfer amount"
+    p.tap(edits[0])
+    p.shell("input","keyevent","123")
+    p.shell("input","keyevent",*["67"]*6)
+    p.shell("input","text","100.25")
+    time.sleep(.5)
+    if re.search(r"mInputShown=true|mIsInputViewShown=true",p.shell("dumpsys","input_method")):
+        p.shell("input","keyevent","4")
+    p.tap(locate("حفظ تعديل التحويل",control=True))
+    assert_wallet_balance(p.WALLET,"1,134.31 ر.س")
+    assert_wallet_balance(SECOND,"100.25 ر.س")
+    corrected=p.envelope()
+    assert corrected!=after, "Edit did not persist"
+    reopen()
+    p.wallet_tab()
+    assert_wallet_balance(p.WALLET,"1,134.31 ر.س")
+    assert_wallet_balance(SECOND,"100.25 ر.س")
+    assert p.envelope()==corrected, "Restart changed edited snapshot"
+    p.tap(locate("حذف التحويل",control=True))
+    p.tap(locate("إلغاء الحذف",control=True))
+    assert p.envelope()==corrected, "Cancel delete changed vault"
+    p.tap(locate("حذف التحويل",control=True))
+    p.tap(locate("تأكيد حذف التحويل",control=True))
+    assert_wallet_balance(p.WALLET,"1,234.56 ر.س")
+    assert_wallet_balance(SECOND,"0.00 ر.س")
+    removed=p.envelope()
+    assert removed!=corrected, "Delete did not persist"
+    reopen()
+    p.wallet_tab()
+    assert_wallet_balance(p.WALLET,"1,234.56 ر.س")
+    assert_wallet_balance(SECOND,"0.00 ر.س")
+    assert p.envelope()==removed, "Restart changed deleted snapshot"
+    assert not any(n.get("text")=="التحويلات الداخلية" for n in p.nodes()), "Transfer history remains"
+    print("PASS: offline transfer edit and delete, cancellation, exact balances and durable restart.")
 
 if __name__=="__main__":
     main(sys.argv[1] if len(sys.argv)>1 else None)
