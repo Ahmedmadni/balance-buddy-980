@@ -176,10 +176,16 @@ def main(apk=None):
     assert_wallet_balance(SECOND,"100.25 ر.س")
     assert p.envelope()==corrected, "Restart changed edited snapshot"
     p.tap(locate("حذف التحويل",control=True))
-    p.tap(locate("إلغاء الحذف",control=True))
+    cancel = locate("إلغاء الحذف",control=True)
+    assert p.envelope()==corrected, "Opening confirmation changed vault"
+    p.tap(cancel)
+    locate("حذف التحويل",control=True)
     assert p.envelope()==corrected, "Cancel delete changed vault"
     p.tap(locate("حذف التحويل",control=True))
-    p.tap(locate("تأكيد حذف التحويل",control=True))
+    locate("إلغاء الحذف",control=True)
+    confirm = locate("تأكيد حذف التحويل",control=True)
+    assert p.envelope()==corrected, "Deletion committed before confirmation"
+    p.tap(confirm)
     assert_wallet_balance(p.WALLET,"1,234.56 ر.س")
     assert_wallet_balance(SECOND,"0.00 ر.س")
     removed=p.envelope()
