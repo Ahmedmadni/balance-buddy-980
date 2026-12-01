@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, ledgerBalances, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet,
+  emptyLedger, parseSAR, ledgerBalances, appendEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -547,13 +547,14 @@ function OfflineRasd() {
   }
   function addEntry() {
     void action(async () => {
-      if (!wallet || !ledger.wallets.some(w => w.id === wallet))
+      const current = opened.current?.ledger;
+      if (!current) throw new Error("افتح الخزنة أولًا.");
+      if (!wallet || !current.wallets.some(w => w.id === wallet))
         throw new Error("اختر محفظة موجودة.");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("أدخل تاريخًا صحيحًا.");
-      await commit({ ...ledger, entries: [...ledger.entries, {
+      await commit(appendEntry(current, {
         id: crypto.randomUUID(), walletId: wallet, kind, amountMinor: parseSAR(amount),
         note: note.trim(), date, createdAt: stamp(),
-      }] });
+      }));
     });
   }
   function beginTransferEdit(t: LocalTransfer) {
