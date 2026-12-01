@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, ledgerBalances, appendEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet,
+  emptyLedger, parseSAR, ledgerBalances, appendEntry, correctEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -135,6 +135,13 @@ function OfflineRasd() {
   const [kind, setKind] = useState<"income" | "expense">("expense");
   const [direction, setDirection] = useState<"owed_to_me" | "i_owe">("owed_to_me");
   const [date, setDate] = useState(today());
+  const [editingEntry, setEditingEntry] = useState<string | null>(null);
+  const [deletingEntry, setDeletingEntry] = useState<string | null>(null);
+  const entryForm = useRef<HTMLDivElement>(null);
+  const clearEntryForm = useCallback(() => {
+    setEditingEntry(null); setDeletingEntry(null); setWallet("");
+    setKind("expense"); setAmount(""); setNote(""); setDate(today());
+  }, []);
   const [dueDate, setDueDate] = useState("");
 
   const lock = useCallback(() => {
@@ -145,6 +152,7 @@ function OfflineRasd() {
     setVerify(""); setRecoveryInput(""); setImportPassword(""); setImportConfirm(""); setCurrentMaster(""); setDeviceMaster("");
     setName(""); setAmount(""); setNote(""); setWallet("");
     clearTransferForm();
+    clearEntryForm();
     setKind("expense"); setDirection("owed_to_me"); setDate(today()); setDueDate("");
     setInfo(""); setError("");
     setPeriodicConsent(null);
@@ -159,7 +167,7 @@ function OfflineRasd() {
     setLedger(emptyLedger());
     setPassword("");
     setStage(old => old === "open" ? "locked" : old === "show-recovery" ? "setup" : old);
-  }, [clearAppLockForm, clearImport, clearTransferForm]);
+  }, [clearAppLockForm, clearImport, clearTransferForm, clearEntryForm]);
 
   useEffect(() => {
     let active = true;
@@ -277,6 +285,7 @@ function OfflineRasd() {
   function adopt(v: RasdVaultFile, value: OpenedVault) {
     clearAppLockForm();
     clearTransferForm();
+    clearEntryForm();
     opened.current?.keyBytes.fill(0);
     opened.current = value;
     fileRef.current = v;
@@ -545,16 +554,33 @@ function OfflineRasd() {
       await commit({ ...ledger, wallets: [...ledger.wallets, w] });
     });
   }
+  function beginEntryEdit(e: LocalEntry) {
+    if (busyRef.current || !opened.current || deletingEntry !== null) return;
+    setEditingEntry(e.id); setWallet(e.walletId); setKind(e.kind);
+    const minor = BigInt(e.amountMinor);
+    setAmount(String(minor / 100n) + "." + String(minor % 100n).padStart(2,"0"));
+    setNote(e.note); setDate(e.date);
+    entryForm.current?.scrollIntoView({block:"start"});
+  }
   function addEntry() {
     void action(async () => {
       const current = opened.current?.ledger;
-      if (!current) throw new Error("افتح الخزنة أولًا.");
+      if (!current || deletingEntry !== null) throw new Error("أكمل الإجراء الحالي أولًا.");
       if (!wallet || !current.wallets.some(w => w.id === wallet))
         throw new Error("اختر محفظة موجودة.");
-      await commit(appendEntry(current, {
-        id: crypto.randomUUID(), walletId: wallet, kind, amountMinor: parseSAR(amount),
-        note: note.trim(), date, createdAt: stamp(),
-      }));
+      const data = {walletId:wallet, kind, amountMinor:parseSAR(amount), note:note.trim(), date};
+      await commit(editingEntry !== null
+        ? correctEntry(current, editingEntry, data)
+        : appendEntry(current, {...data, id:crypto.randomUUID(), createdAt:stamp()}));
+      clearEntryForm();
+    });
+  }
+  function confirmEntryDelete(id: string) {
+    void action(async () => {
+      if (deletingEntry !== id || !opened.current || editingEntry !== null)
+        throw new Error("أكد حذف الحركة أولًا.");
+      await commit(removeEntry(opened.current.ledger,id));
+      clearEntryForm();
     });
   }
   function beginTransferEdit(t: LocalTransfer) {
@@ -876,13 +902,25 @@ function OfflineRasd() {
           </div>)}</>}
         </section>}
         {tab === "entries" && <section className="panel"><h2><ArrowUpRight size={22}/> الحركات المالية</h2>
-          <Field label="المحفظة"><select value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-          <Field label="النوع"><select value={kind} onChange={e=>setKind(e.target.value as "income"|"expense")}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
-          <Field label="المبلغ بالريال"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
-          <Field label="التاريخ"><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
-          <Field label="البيان"><input value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
-          <button className="primary full" disabled={busy||!ledger.wallets.length} onClick={addEntry}><Save size={18}/> حفظ الحركة محليًا</button>
-          {ledger.entries.slice().reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}
+          <div ref={entryForm} style={{scrollMarginTop:100}}>
+            {editingEntry !== null && <p role="status">تعديل حركة قائمة — لن تُنشأ حركة إضافية.</p>}
+            <Field label="المحفظة"><select disabled={busy||deletingEntry!==null} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            <Field label="النوع"><select disabled={busy||deletingEntry!==null} value={kind} onChange={e=>setKind(e.target.value as "income"|"expense")}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
+            <Field label="المبلغ بالريال"><input disabled={busy||deletingEntry!==null} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
+            <Field label="التاريخ"><input disabled={busy||deletingEntry!==null} type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
+            <Field label="البيان"><input disabled={busy||deletingEntry!==null} value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
+            <button className="primary full" disabled={busy||deletingEntry!==null||!wallet||!amount.trim()} onClick={addEntry}><Save size={18}/> {editingEntry!==null?"حفظ تعديل الحركة":"حفظ الحركة محليًا"}</button>
+            {editingEntry !== null && <button className="secondary full" disabled={busy} onClick={clearEntryForm}>إلغاء تعديل الحركة</button>}
+          </div>
+          {!!ledger.entries.length && <h3>سجل الحركات المالية</h3>}
+          {ledger.entries.slice().reverse().map(e=><div key={e.id}>
+            <div className="item"><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.date}{e.note?" • "+e.note:""}</small></span><b>{fmt(e.amountMinor)}</b></div>
+            <button className={deletingEntry===e.id?"danger":"secondary"} disabled={busy||(deletingEntry!==null&&deletingEntry!==e.id)||(editingEntry!==null&&editingEntry!==e.id)}
+              onClick={()=>deletingEntry===e.id?confirmEntryDelete(e.id):beginEntryEdit(e)}>{deletingEntry===e.id?"تأكيد حذف الحركة":"تعديل الحركة"}</button>{" "}
+            <button className={deletingEntry===e.id?"secondary":"subtle"} disabled={busy||(deletingEntry!==e.id&&(editingEntry!==null||deletingEntry!==null))}
+              onClick={()=>deletingEntry===e.id?setDeletingEntry(null):setDeletingEntry(e.id)}>{deletingEntry===e.id?"إلغاء حذف الحركة":"حذف الحركة"}</button>
+            {deletingEntry===e.id && <p>هل تريد حذف {e.kind==="income"?"إيراد":"مصروف"} {fmt(e.amountMinor)}؟ سيُعكس أثره على المحفظة والتقارير.</p>}
+          </div>)}
         </section>}
         {tab === "debts" && <section className="panel"><h2><HandCoins size={22}/> الديون</h2>
           <Field label="اسم الطرف"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
@@ -988,7 +1026,7 @@ function OfflineRasd() {
     </main>
     {stage === "open" && <nav className="bottom-tabs" aria-label="تنقل رصد المحلي">
       {([["home","الرئيسية",Wallet],["wallets","المحافظ",Wallet],["entries","الحركات",ArrowDownLeft],["debts","الديون",HandCoins],["backup","النسخ",FileDown]] as const).map(([id,label,Icon])=>
-        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");setTab(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
+        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");clearEntryForm();setTab(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
       )}
     </nav>}
     <footer>رصد — خزنة محلية مشفرة • إصدار تجريبي مستقل • لا يستخدم خادمًا لحفظ البيانات</footer>
