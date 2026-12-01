@@ -910,13 +910,13 @@ function OfflineRasd() {
             <Field label="التاريخ"><input disabled={busy||deletingEntry!==null} type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
             <Field label="البيان"><input disabled={busy||deletingEntry!==null} value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
             <button className="primary full" disabled={busy||deletingEntry!==null||!wallet||!amount.trim()} onClick={addEntry}><Save size={18}/> {editingEntry!==null?"حفظ تعديل الحركة":"حفظ الحركة محليًا"}</button>
-            {editingEntry !== null && <button className="secondary full" disabled={busy} onClick={clearEntryForm}>إلغاء تعديل الحركة</button>}
+            <button className="secondary full" disabled={busy||deletingEntry!==null} onClick={clearEntryForm}>{editingEntry!==null?"إلغاء التعديل":"مسح نموذج الحركة"}</button>
           </div>
           {!!ledger.entries.length && <h3>سجل الحركات المالية</h3>}
           {ledger.entries.slice().reverse().map(e=><div key={e.id}>
             <div className="item"><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.date}{e.note?" • "+e.note:""}</small></span><b>{fmt(e.amountMinor)}</b></div>
             <button className={deletingEntry===e.id?"danger":"secondary"} disabled={busy||(deletingEntry!==null&&deletingEntry!==e.id)||(editingEntry!==null&&editingEntry!==e.id)}
-              onClick={()=>deletingEntry===e.id?confirmEntryDelete(e.id):beginEntryEdit(e)}>{deletingEntry===e.id?"تأكيد حذف الحركة":"تعديل الحركة"}</button>{" "}
+              onClick={()=>deletingEntry===e.id?confirmEntryDelete(e.id):editingEntry===e.id?clearEntryForm():beginEntryEdit(e)}>{deletingEntry===e.id?"تأكيد حذف الحركة":editingEntry===e.id?"إلغاء تعديل الحركة":"تعديل الحركة"}</button>{" "}
             <button className={deletingEntry===e.id?"secondary":"subtle"} disabled={busy||(deletingEntry!==e.id&&(editingEntry!==null||deletingEntry!==null))}
               onClick={()=>deletingEntry===e.id?setDeletingEntry(null):setDeletingEntry(e.id)}>{deletingEntry===e.id?"إلغاء حذف الحركة":"حذف الحركة"}</button>
             {deletingEntry===e.id && <p>هل تريد حذف {e.kind==="income"?"إيراد":"مصروف"} {fmt(e.amountMinor)}؟ سيُعكس أثره على المحفظة والتقارير.</p>}
