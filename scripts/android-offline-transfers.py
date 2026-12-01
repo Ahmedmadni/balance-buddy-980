@@ -57,17 +57,43 @@ def choose(label, option):
     p.tap(p.wait_for(selectable,"select option "+option))
 
 def assert_wallet_balance(wallet, expected):
-    locate(wallet)
+    # Anchor to the wallet list, not the identically named transfer-history
+    # entries. CI XML showed the actual rows off-screen after saving an edit.
+    locate("إضافة محفظة", control=True)
+
     def row_matches(ns):
-        name = next((n for n in ns if p.visible(n) and n.get("text")==wallet), None)
-        if name is None:
+        start = next((i for i,n in enumerate(ns) if n.get("text")=="إضافة محفظة"), None)
+        if start is None:
             return None
-        _,top,_,bottom=bounds(name)
-        # Both name and balance must occupy the same visual row; the
-        # transfer history may contain the same numeric amount elsewhere.
-        return next((n for n in ns if p.visible(n) and n.get("text")==expected
-                     and bounds(n)[1]<bottom and bounds(n)[3]>top), None)
-    p.wait_for(row_matches, "wallet balance "+wallet+" = "+expected)
+        end = next((i for i in range(start+1,len(ns))
+                    if ns[i].get("text")=="تحويل بين المحافظ"), None)
+        if end is None:
+            return None
+        rows = ns[start+1:end]
+        for i,name in enumerate(rows[:-1]):
+            value = rows[i+1]
+            if name.get("text")!=wallet or value.get("text")!=expected:
+                continue
+            if not p.visible(name) or not p.visible(value):
+                continue
+            _,top,_,bottom = bounds(name)
+            if bounds(value)[1]<bottom and bounds(value)[3]>top:
+                return value
+        return None
+
+    # The anchor may be near the bottom of the viewport. Scroll a small
+    # distance toward the list, keeping its accessibility order intact.
+    for _ in range(5):
+        ns = p.nodes()
+        if row_matches(ns) is not None:
+            return
+        view = next(n for n in ns if p.visible(n) and n.get("class")=="android.webkit.WebView")
+        x1,y1,x2,y2 = bounds(view)
+        x=(x1+x2)//2
+        h=y2-y1
+        p.shell("input","swipe",str(x),str(y1+int(.73*h)),str(x),str(y1+int(.48*h)),"450")
+        time.sleep(.4)
+    p.wait_for(row_matches, "wallet list balance "+wallet+" = "+expected)
 
 def reopen():
     p.start()
@@ -110,6 +136,8 @@ def main(apk=None):
     locate("لا توجد حركات في الفترة المحددة.")
     assert p.envelope()==after, "Read-only report changed transfer snapshot"
     print("PASS: actual offline wallet transfer preserves total, updates both wallet balances after restart, and does not enter current income/expense report.")
+    # Exercise the real edit/cancel/delete controls on the restored or
+    # freshly reopened synthetic vault; never inject ledger records.
     if apk is not None:
         p.reinstall_restore(apk,after,expected_preview="1 تحويلات")
         p.wallet_tab()
@@ -118,6 +146,57 @@ def main(apk=None):
         locate("التحويلات الداخلية")
         assert p.envelope()==after, "Restored v2 ledger changed"
         print("PASS: real Android picker restores encrypted v2 transfer after reinstall, with both balances and exact snapshot preserved.")
+
+    reopen()
+    p.wallet_tab()
+    p.tap(locate("تعديل التحويل",control=True))
+    p.tap(locate("إلغاء تعديل التحويل",control=True))
+    assert p.envelope()==after, "Cancel edit changed vault"
+    p.tap(locate("تعديل التحويل",control=True))
+    # The existing amount is prefilled. Replace it using native key events.
+    locate("مبلغ التحويل بالريال")
+    edits=[n for n in p.nodes() if p.visible(n) and n.get("class")=="android.widget.EditText"
+           and n.get("text")=="234.56"]
+    assert len(edits)==1, "Expected one prefilled transfer amount"
+    p.tap(edits[0])
+    p.shell("input","keyevent","123")
+    p.shell("input","keyevent",*["67"]*6)
+    p.shell("input","text","100.25")
+    time.sleep(.5)
+    if re.search(r"mInputShown=true|mIsInputViewShown=true",p.shell("dumpsys","input_method")):
+        p.shell("input","keyevent","4")
+    p.tap(locate("حفظ تعديل التحويل",control=True))
+    assert_wallet_balance(p.WALLET,"1,134.31 ر.س")
+    assert_wallet_balance(SECOND,"100.25 ر.س")
+    corrected=p.envelope()
+    assert corrected!=after, "Edit did not persist"
+    reopen()
+    p.wallet_tab()
+    assert_wallet_balance(p.WALLET,"1,134.31 ر.س")
+    assert_wallet_balance(SECOND,"100.25 ر.س")
+    assert p.envelope()==corrected, "Restart changed edited snapshot"
+    p.tap(locate("حذف التحويل",control=True))
+    cancel = locate("إلغاء الحذف",control=True)
+    assert p.envelope()==corrected, "Opening confirmation changed vault"
+    p.tap(cancel)
+    locate("حذف التحويل",control=True)
+    assert p.envelope()==corrected, "Cancel delete changed vault"
+    p.tap(locate("حذف التحويل",control=True))
+    locate("إلغاء الحذف",control=True)
+    confirm = locate("تأكيد حذف التحويل",control=True)
+    assert p.envelope()==corrected, "Deletion committed before confirmation"
+    p.tap(confirm)
+    assert_wallet_balance(p.WALLET,"1,234.56 ر.س")
+    assert_wallet_balance(SECOND,"0.00 ر.س")
+    removed=p.envelope()
+    assert removed!=corrected, "Delete did not persist"
+    reopen()
+    p.wallet_tab()
+    assert_wallet_balance(p.WALLET,"1,234.56 ر.س")
+    assert_wallet_balance(SECOND,"0.00 ر.س")
+    assert p.envelope()==removed, "Restart changed deleted snapshot"
+    assert not any(n.get("text")=="التحويلات الداخلية" for n in p.nodes()), "Transfer history remains"
+    print("PASS: offline transfer edit and delete, cancellation, exact balances and durable restart.")
 
 if __name__=="__main__":
     main(sys.argv[1] if len(sys.argv)>1 else None)
