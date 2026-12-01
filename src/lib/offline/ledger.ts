@@ -163,3 +163,34 @@ export function removeTransfer(ledger: LocalLedger, id: string): LocalLedger {
     throw new Error("التحويل المطلوب غير موجود.");
   return validateLedger({...ledger, transfers: ledger.transfers.filter(t => t.id !== id)});
 }
+
+/** Validate new entry writes without changing the schema of existing vaults.
+ * Old v1 records remain readable; new mutations may not introduce an invalid
+ * date or a balance that cannot be represented exactly by the legacy reader. */
+function checkedEntrySnapshot(ledger: LocalLedger, entries: LocalEntry[]): LocalLedger {
+  const next = validateLedger({...ledger, entries});
+  if (next.schema === "rasd-ledger-v1") {
+    const exact = exactBalances(next);
+    const legacy = ledgerBalances(next);
+    if (legacy.totalMinor !== exact.totalMinor ||
+        [...exact.walletMinor].some(([id, amount]) => legacy.walletMinor.get(id) !== amount))
+      throw new Error("الرصيد يتجاوز حدود الدقة الحسابية.");
+  }
+  return next;
+}
+export function appendEntry(ledger: LocalLedger, entry: LocalEntry): LocalLedger {
+  if (!realDate(entry.date)) throw new Error("أدخل تاريخًا صحيحًا.");
+  return checkedEntrySnapshot(ledger, [...ledger.entries, {...entry}]);
+}
+export type EntryCorrection = Pick<LocalEntry, "walletId" | "kind" | "amountMinor" | "note" | "date">;
+export function correctEntry(ledger: LocalLedger, id: string, correction: EntryCorrection): LocalLedger {
+  if (!ledger.entries.some(e => e.id === id)) throw new Error("الحركة المطلوبة غير موجودة.");
+  if (!realDate(correction.date)) throw new Error("أدخل تاريخًا صحيحًا.");
+  const {walletId, kind, amountMinor, note, date} = correction;
+  return checkedEntrySnapshot(ledger, ledger.entries.map(e => e.id === id
+    ? {...e, walletId, kind, amountMinor, note, date} : e));
+}
+export function removeEntry(ledger: LocalLedger, id: string): LocalLedger {
+  if (!ledger.entries.some(e => e.id === id)) throw new Error("الحركة المطلوبة غير موجودة.");
+  return checkedEntrySnapshot(ledger, ledger.entries.filter(e => e.id !== id));
+}
