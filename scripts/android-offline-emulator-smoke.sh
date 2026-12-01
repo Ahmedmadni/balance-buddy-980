@@ -43,3 +43,6 @@ python3 scripts/android-offline-backup-folder.py
 
 # Actual local transfer UI after legacy backup checks have completed.
 python3 scripts/android-offline-transfers.py "$APK"
+
+# Actual entry edit and delete, using the synthetic vault after transfer checks.
+python3 scripts/android-offline-entries.py
