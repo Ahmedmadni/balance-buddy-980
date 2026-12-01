@@ -4,6 +4,7 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import subprocess
 import time
 
 spec=importlib.util.spec_from_file_location("transfers",Path(__file__).with_name("android-offline-transfers.py"))
@@ -37,6 +38,22 @@ def entries_tab():
         time.sleep(.5)
     p.wait_text("الحركات المالية")
 
+
+def wait_envelope_change(previous, operation, timeout=45):
+    """Wait for an actual encrypted-vault write, not a transient UI toast."""
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            current = p.envelope()
+            if current != previous:
+                return current
+        except (OSError, subprocess.SubprocessError) as error:
+            last_error = error
+        time.sleep(1)
+    detail = f" (last read error: {last_error})" if last_error else ""
+    raise AssertionError(operation + " did not update the encrypted local vault" + detail)
+
 def balance(expected):
     p.wallet_tab()
     t.assert_wallet_balance(p.WALLET,expected+" ر.س")
@@ -53,9 +70,8 @@ def main():
     t.choose("المحفظة",p.WALLET)
     p.enter_labeled("المبلغ بالريال","34.56")
     p.tap(t.locate("حفظ الحركة محليًا",control=True))
+    original=wait_envelope_change(before, "إنشاء الحركة")
     t.locate("تعديل الحركة",control=True)
-    original=p.envelope()
-    assert original!=before, "Entry did not persist"
     open_vault("1,200.00")
     balance("1,200.00")
     assert p.envelope()==original
@@ -79,9 +95,8 @@ def main():
     if re.search(r"mInputShown=true|mIsInputViewShown=true",p.shell("dumpsys","input_method")):
         p.shell("input","keyevent","4")
     p.tap(t.locate("حفظ تعديل الحركة",control=True))
+    corrected=wait_envelope_change(original, "تصحيح الحركة")
     t.locate("تعديل الحركة",control=True)
-    corrected=p.envelope()
-    assert corrected!=original, "Correction did not persist"
     open_vault("1,244.81")
     balance("1,244.81")
     assert p.envelope()==corrected
@@ -97,12 +112,10 @@ def main():
     confirm=t.locate("تأكيد حذف الحركة",control=True)
     assert p.envelope()==corrected, "Deletion committed before confirmation"
     p.tap(confirm)
-    p.wait_text("تم الحفظ محليًا على الهاتف بعد تشفير البيانات.")
-    assert p.envelope()!=corrected, "Confirmed deletion did not persist"
+    removed=wait_envelope_change(corrected, "الحذف المؤكد")
     open_vault("1,234.56")
     balance("1,234.56")
-    removed=p.envelope()
-    assert removed!=corrected
+    assert p.envelope()==removed, "Confirmed deletion did not survive durable restart"
     entries_tab()
     assert not any(n.get("text")=="سجل الحركات المالية" for n in p.nodes()), "Entry history remains"
     assert p.envelope()==removed
