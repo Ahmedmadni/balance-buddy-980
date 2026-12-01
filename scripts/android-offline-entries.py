@@ -20,14 +20,10 @@ def open_vault(expected):
     p.wait_text(expected)
 
 def entries_tab():
-    ns=p.nodes()
-    node=p.find_text(ns,"تبويب الحركات")
-    if node is not None and node.get("clickable")=="true":
-        p.tap(node)
-    else:
-        view=next(n for n in ns if p.visible(n) and n.get("class")=="android.webkit.WebView")
-        x1,y1,x2,y2=t.bounds(view)
-        p.shell("input","tap",str((x1+x2)//2),str(y2-round((y2-y1)*.04)))
+    node=p.wait_for(lambda ns: next((n for n in ns if p.visible(n)
+        and n.get("text")=="تبويب الحركات" and n.get("clickable")=="true"
+        and n.get("enabled")=="true"),None),"entries navigation")
+    p.tap(node)
     p.wait_text("الحركات المالية")
 
 def balance(expected):
@@ -54,8 +50,11 @@ def main():
     assert p.envelope()==original
     entries_tab()
     p.tap(t.locate("تعديل الحركة",control=True))
-    p.tap(t.locate("إلغاء تعديل الحركة",control=True))
-    assert p.envelope()==original
+    cancel_edit=t.locate("إلغاء تعديل الحركة",control=True)
+    assert p.envelope()==original, "Edit selection changed the vault"
+    p.tap(cancel_edit)
+    t.locate("تعديل الحركة",control=True)
+    assert p.envelope()==original, "Cancelling edit changed the vault"
     p.tap(t.locate("تعديل الحركة",control=True))
     t.choose("النوع","إيراد")
     t.locate("المبلغ بالريال")
