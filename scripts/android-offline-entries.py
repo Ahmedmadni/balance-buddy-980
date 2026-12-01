@@ -87,6 +87,8 @@ def main():
     confirm=t.locate("تأكيد حذف الحركة",control=True)
     assert p.envelope()==corrected, "Deletion committed before confirmation"
     p.tap(confirm)
+    p.wait_text("تم الحفظ محليًا على الهاتف بعد تشفير البيانات.")
+    assert p.envelope()!=corrected, "Confirmed deletion did not persist"
     open_vault("1,234.56")
     balance("1,234.56")
     removed=p.envelope()
