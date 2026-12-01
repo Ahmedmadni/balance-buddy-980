@@ -20,10 +20,21 @@ def open_vault(expected):
     p.wait_text(expected)
 
 def entries_tab():
-    node=p.wait_for(lambda ns: next((n for n in ns if p.visible(n)
+    # Android API 33 WebView may omit fixed bottom-tab buttons from
+    # UIAutomator's accessibility dump. Prefer the accessible control, but
+    # use the center tab's measured WebView bounds as the documented fallback.
+    ns=p.nodes()
+    node=next((n for n in ns if p.visible(n)
         and n.get("text")=="تبويب الحركات" and n.get("clickable")=="true"
-        and n.get("enabled")=="true"),None),"entries navigation")
-    p.tap(node)
+        and n.get("enabled")=="true"),None)
+    if node is not None:
+        p.tap(node)
+    else:
+        view=next(n for n in ns if p.visible(n)
+            and n.get("class")=="android.webkit.WebView")
+        x1,y1,x2,y2=t.bounds(view)
+        p.shell("input","tap",str((x1+x2)//2),str(y2-round((y2-y1)*.04)))
+        time.sleep(.5)
     p.wait_text("الحركات المالية")
 
 def balance(expected):
