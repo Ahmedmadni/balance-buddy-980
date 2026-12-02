@@ -370,7 +370,7 @@ function OfflineRasd() {
     });
   }
 
-  async function commit(next: LocalLedger) {
+  async function commit(next: LocalLedger, resetSharedForm = true) {
     const session=opened.current, snapshot=fileRef.current, epoch=lockEpoch.current;
     if (!session || !snapshot) throw new Error("افتح الخزنة أولًا.");
     const authorized=()=>lockEpoch.current===epoch && opened.current===session && fileRef.current===snapshot;
@@ -384,7 +384,7 @@ function OfflineRasd() {
     if (!mayAdopt) { lock(); setStage("locked"); return; }
     session.ledger = next;
     setLedger(next);
-    setName(""); setAmount(""); setNote("");
+    if (resetSharedForm) { setName(""); setAmount(""); setNote(""); }
     setInfo("تم الحفظ محليًا على الهاتف بعد تشفير البيانات.");
   }
   function create() {
@@ -564,7 +564,7 @@ function OfflineRasd() {
     });
   }
   function beginEntryEdit(e: LocalEntry) {
-    if (busyRef.current || !opened.current || deletingEntry !== null) return;
+    if (busyRef.current || !opened.current || deletingEntry !== null || editingCategory || deletingCategory) return;
     setEditingEntry(e.id); setWallet(e.walletId); setKind(e.kind); setEntryCategory(e.categoryId ?? "");
     const minor = BigInt(e.amountMinor);
     setAmount(String(minor / 100n) + "." + String(minor % 100n).padStart(2,"0"));
@@ -574,7 +574,7 @@ function OfflineRasd() {
   function addEntry() {
     void action(async () => {
       const current = opened.current?.ledger;
-      if (!current || deletingEntry !== null) throw new Error("أكمل الإجراء الحالي أولًا.");
+      if (!current || deletingEntry !== null || editingCategory || deletingCategory) throw new Error("أكمل الإجراء الحالي أولًا.");
       if (!wallet || !current.wallets.some(w => w.id === wallet))
         throw new Error("اختر محفظة موجودة.");
       const data = {walletId:wallet, kind, amountMinor:parseSAR(amount), note:note.trim(), date};
@@ -595,7 +595,7 @@ function OfflineRasd() {
       const next = editingCategory
         ? renameCategory(current,editingCategory,categoryName.trim())
         : appendCategory(current,{id:crypto.randomUUID(),name:categoryName.trim(),kind:categoryKind,createdAt:stamp()});
-      await commit(next);
+      await commit(next,false);
       clearCategoryForm();
     });
   }
@@ -603,14 +603,14 @@ function OfflineRasd() {
     void action(async () => {
       if (deletingCategory !== id || editingCategory || !opened.current || editingEntry || deletingEntry)
         throw new Error("أكد حذف التصنيف أولًا.");
-      await commit(removeCategory(opened.current.ledger,id));
+      await commit(removeCategory(opened.current.ledger,id),false);
       if (entryCategory === id) setEntryCategory("");
       clearCategoryForm();
     });
   }
   function confirmEntryDelete(id: string) {
     void action(async () => {
-      if (deletingEntry !== id || !opened.current || editingEntry !== null)
+      if (deletingEntry !== id || !opened.current || editingEntry !== null || editingCategory || deletingCategory)
         throw new Error("أكد حذف الحركة أولًا.");
       await commit(removeEntry(opened.current.ledger,id));
       clearEntryForm();
@@ -937,21 +937,21 @@ function OfflineRasd() {
         {tab === "entries" && <section className="panel"><h2><ArrowUpRight size={22}/> الحركات المالية</h2>
           <div ref={entryForm} style={{scrollMarginTop:100}}>
             {editingEntry !== null && <p role="status">تعديل حركة قائمة — لن تُنشأ حركة إضافية.</p>}
-            <Field label="المحفظة"><select disabled={busy||deletingEntry!==null} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-            <Field label="النوع"><select disabled={busy||deletingEntry!==null} value={kind} onChange={e=>{setKind(e.target.value as "income"|"expense");setEntryCategory("");}}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
-            {!!ledger.categories?.some(c=>c.kind===kind) && <Field label="التصنيف (اختياري)"><select disabled={busy||deletingEntry!==null} value={entryCategory} onChange={e=>setEntryCategory(e.target.value)}><option value="">غير مصنف</option>{ledger.categories.filter(c=>c.kind===kind).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
-            <Field label="المبلغ بالريال"><input disabled={busy||deletingEntry!==null} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
-            <Field label="التاريخ"><input disabled={busy||deletingEntry!==null} type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
-            <Field label="البيان"><input disabled={busy||deletingEntry!==null} value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
-            <button className="primary full" disabled={busy||deletingEntry!==null||!wallet||!amount.trim()} onClick={addEntry}><Save size={18}/> {editingEntry!==null?"حفظ تعديل الحركة":"حفظ الحركة محليًا"}</button>
-            <button className="secondary full" disabled={busy||deletingEntry!==null} onClick={clearEntryForm}>{editingEntry!==null?"إلغاء التعديل":"مسح نموذج الحركة"}</button>
+            <Field label="المحفظة"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            <Field label="النوع"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={kind} onChange={e=>{setKind(e.target.value as "income"|"expense");setEntryCategory("");}}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
+            {!!ledger.categories?.some(c=>c.kind===kind) && <Field label="التصنيف (اختياري)"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={entryCategory} onChange={e=>setEntryCategory(e.target.value)}><option value="">غير مصنف</option>{ledger.categories.filter(c=>c.kind===kind).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
+            <Field label="المبلغ بالريال"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
+            <Field label="التاريخ"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
+            <Field label="البيان"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
+            <button className="primary full" disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null||!wallet||!amount.trim()} onClick={addEntry}><Save size={18}/> {editingEntry!==null?"حفظ تعديل الحركة":"حفظ الحركة محليًا"}</button>
+            <button className="secondary full" disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} onClick={clearEntryForm}>{editingEntry!==null?"إلغاء التعديل":"مسح نموذج الحركة"}</button>
           </div>
           {!!ledger.entries.length && <h3>سجل الحركات المالية</h3>}
           {ledger.entries.slice().reverse().map(e=><div key={e.id}>
             <div className="item"><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.date}{e.categoryId?" • "+ledger.categories?.find(c=>c.id===e.categoryId)?.name:""}{e.note?" • "+e.note:""}</small></span><b>{fmt(e.amountMinor)}</b></div>
-            <button className={deletingEntry===e.id?"danger":"secondary"} disabled={busy||(deletingEntry!==null&&deletingEntry!==e.id)||(editingEntry!==null&&editingEntry!==e.id)}
+            <button className={deletingEntry===e.id?"danger":"secondary"} disabled={busy||!!editingCategory||!!deletingCategory||(deletingEntry!==null&&deletingEntry!==e.id)||(editingEntry!==null&&editingEntry!==e.id)}
               onClick={()=>deletingEntry===e.id?confirmEntryDelete(e.id):editingEntry===e.id?clearEntryForm():beginEntryEdit(e)}>{deletingEntry===e.id?"تأكيد حذف الحركة":editingEntry===e.id?"إلغاء تعديل الحركة":"تعديل الحركة"}</button>{" "}
-            <button className={deletingEntry===e.id?"secondary":"subtle"} disabled={busy||(deletingEntry!==e.id&&(editingEntry!==null||deletingEntry!==null))}
+            <button className={deletingEntry===e.id?"secondary":"subtle"} disabled={busy||!!editingCategory||!!deletingCategory||(deletingEntry!==e.id&&(editingEntry!==null||deletingEntry!==null))}
               onClick={()=>deletingEntry===e.id?setDeletingEntry(null):setDeletingEntry(e.id)}>{deletingEntry===e.id?"إلغاء حذف الحركة":"حذف الحركة"}</button>
             {deletingEntry===e.id && <p>هل تريد حذف {e.kind==="income"?"إيراد":"مصروف"} {fmt(e.amountMinor)}؟ سيُعكس أثره على المحفظة والتقارير.</p>}
           </div>)}
