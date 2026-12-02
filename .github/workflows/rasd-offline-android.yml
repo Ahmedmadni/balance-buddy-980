@@ -147,7 +147,9 @@ jobs:
   offline-smoke:
     needs: offline-apk
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Full reinstall, SAF, scheduler, transfers and entry regressions can exceed 30 min.
+    # Keep every assertion and per-command timeout; allow the complete suite to finish.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Enable emulator KVM
