@@ -1,4 +1,4 @@
-import type { LocalEntry } from "./ledger";
+import type { LocalEntry, LocalCategory } from "./ledger";
 
 export type ReportPeriod = "weekly" | "monthly" | "annual";
 export type DateRange = { start: string; endExclusive: string };
@@ -100,4 +100,46 @@ export function formatReportMinor(amount: number): string {
   const n = BigInt(amount), absolute = n < 0n ? -n : n;
   return (n < 0n ? "-" : "") + (absolute / 100n).toLocaleString("en-US")
     + "." + (absolute % 100n).toString().padStart(2, "0") + " ر.س";
+}
+
+export type CategoryReportRow = {
+  categoryId: string | null; name: string; kind: LocalEntry["kind"];
+  amountMinor: number; count: number;
+};
+/** Partition the same civil period into mutually exclusive category buckets.
+ * Unclassified entries remain visible, separately for income and expense.
+ * Invalid references fail closed rather than disappearing into another bucket. */
+export function summarizeCategories(entries: readonly LocalEntry[], categories: readonly LocalCategory[], range: DateRange): CategoryReportRow[] {
+  const totals = summarizeReport(entries, range);
+  const start = dateNumber(range.start), end = dateNumber(range.endExclusive);
+  const lookup = new Map<string, LocalCategory>();
+  for (const category of categories) {
+    if (!category.id || lookup.has(category.id) || !category.name.trim() ||
+        (category.kind !== "income" && category.kind !== "expense"))
+      throw new Error("تصنيف التقرير غير صالح.");
+    lookup.set(category.id, category);
+  }
+  type Bucket = Omit<CategoryReportRow,"amountMinor"> & {amount: bigint};
+  const buckets = new Map<string, Bucket>();
+  for (const entry of entries) {
+    const day = dateNumber(entry.date);
+    if (day < start || day >= end) continue;
+    const category = entry.categoryId === undefined ? undefined : lookup.get(entry.categoryId);
+    if (entry.categoryId !== undefined && (!category || category.kind !== entry.kind))
+      throw new Error("ارتباط التصنيف بالحركة غير صالح.");
+    const key = category ? "category:" + category.id : "unclassified:" + entry.kind;
+    const bucket = buckets.get(key) ?? {categoryId:category?.id ?? null,
+      name:category?.name ?? "غير مصنف",kind:entry.kind,amount:0n,count:0};
+    bucket.amount += BigInt(entry.amountMinor);
+    bucket.count++;
+    buckets.set(key,bucket);
+  }
+  const rows = [...buckets.values()].map(({amount,...row})=>({...row,amountMinor:safeMinor(amount)}));
+  const sum = (kind: LocalEntry["kind"]) => rows.filter(r=>r.kind===kind).reduce((n,r)=>n+BigInt(r.amountMinor),0n);
+  if (sum("income") !== BigInt(totals.incomeMinor) || sum("expense") !== BigInt(totals.expenseMinor) ||
+      rows.reduce((n,r)=>n+r.count,0) !== totals.count) throw new Error("إجماليات التصنيفات غير متطابقة.");
+  return rows.sort((a,b)=>a.kind===b.kind
+    ? (b.amountMinor>a.amountMinor?1:b.amountMinor<a.amountMinor?-1:0) ||
+      (a.categoryId??"").localeCompare(b.categoryId??"")
+    : a.kind==="income"?-1:1);
 }
