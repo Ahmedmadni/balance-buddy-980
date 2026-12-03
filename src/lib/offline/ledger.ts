@@ -342,7 +342,7 @@ export function correctDebt(ledger: LocalLedger, id: string, correction: DebtCor
 export function removeDebt(ledger: LocalLedger, id: string): LocalLedger {
   if (!ledger.debts.some(d => d.id === id)) throw new Error("الدين المطلوب غير موجود.");
   if (ledger.schema === "rasd-ledger-v4" && ledger.settlements.some(p=>p.debtId===id))
-    throw new Error("لا يمكن حذف دين له تسويات مسجلة؛ اعكس التسويات أولًا.");
+    throw new Error("لا يمكن حذف دين له سجل تسويات؛ احتفظ بسجل التدقيق.");
   return checkedDebtSnapshot(ledger, ledger.debts.filter(d => d.id !== id));
 }
 
