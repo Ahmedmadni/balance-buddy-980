@@ -1040,7 +1040,7 @@ function OfflineRasd() {
           </details>
         </section>}
         {tab === "debts" && <section className="panel"><h2><HandCoins size={22}/> الديون والتسويات</h2>
-          <p className="muted">إقرار الدين لا يغيّر النقد. التحصيل أو السداد يغيّر المحفظة مرة واحدة ولا يُسجل دخلًا أو مصروفًا. عكس التسوية يُضاف كسجل مستقل ولا يمحو الحركة الأصلية.</p>
+          <p className="muted">إقرار الدين لا يغيّر النقد. التحصيل أو السداد يغيّر المحفظة مرة واحدة ولا يُسجل دخلًا أو مصروفًا. عكس التسوية بالكامل يُضاف كسجل مستقل ولا يمحو الحركة الأصلية؛ لتصحيح مبلغ مختلف اعكس السجل كاملًا ثم سجّل المبلغ الصحيح.</p>
           <div className="stats"><div><small>متبقي مستحق لك</small><b>{owed}</b></div><div><small>متبقي مستحق عليك</small><b>{payable}</b></div></div>
           {debtSummary === null && <p role="alert">إجماليات الديون خارج حدود الدقة. راجع السجلات قبل اعتماد الأرقام.</p>}
           <div ref={debtForm} style={{scrollMarginTop:100}}>
@@ -1086,7 +1086,7 @@ function OfflineRasd() {
                   return <div className="item" key={p.id}>
                     <span>{p.reversesId?"عكس تسوية":"تسوية"} • {fmt(p.amountMinor)}<small>{walletName} • {p.date}{p.note?" • "+p.note:""}{alreadyReversed?" • تم عكسها":""}</small></span>
                     {!p.reversesId&&!alreadyReversed && <button className={reversingSettlement===p.id?"danger":"secondary"} disabled={busy||settlingDebt!==null||editingDebt!==null||deletingDebt!==null||(reversingSettlement!==null&&reversingSettlement!==p.id)}
-                      onClick={()=>{setReversingSettlement(reversingSettlement===p.id?null:p.id);setSettlementNote("");}}>{reversingSettlement===p.id?"إلغاء العكس":"عكس التسوية"}</button>}
+                      onClick={()=>{setReversingSettlement(reversingSettlement===p.id?null:p.id);setSettlementNote("");}}>{reversingSettlement===p.id?"إلغاء العكس":"عكس التسوية بالكامل"}</button>}
                     {reversingSettlement===p.id && <div>
                       <Field label="سبب عكس التسوية"><input disabled={busy} maxLength={400} value={settlementNote} onChange={e=>setSettlementNote(e.target.value)}/></Field>
                       <button className="danger" disabled={busy||!settlementNote.trim()} onClick={()=>confirmSettlementReversal(d.id,p.id)}>تأكيد عكس التسوية وإضافة سجل</button>
