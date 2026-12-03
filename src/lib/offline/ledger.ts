@@ -137,6 +137,7 @@ export function validateLedger(input: unknown): LocalLedger {
     }
     // Fail closed on unrepresentable balances before saving or unlocking v2.
     exactBalances(input as unknown as LocalLedger);
+    if (input.schema === "rasd-ledger-v4") debtTotals(input as unknown as LocalLedger);
   }
   return input as unknown as LocalLedger;
 }
@@ -363,6 +364,11 @@ export function appendDebtSettlement(ledger: LocalLedger, settlement: LocalDebtS
   if ("reversesId" in settlement) throw new Error("استخدم عملية عكس التسوية المخصصة.");
   if (!ledger.debts.some(d=>d.id===settlement.debtId)) throw new Error("الدين المطلوب غير موجود.");
   const current = validateLedger(ledger);
+  if (current.schema === "rasd-ledger-v1") {
+    const before = ledgerBalances(current), exact = exactBalances(current);
+    if (before.totalMinor !== exact.totalMinor || [...exact.walletMinor].some(([id,n])=>before.walletMinor.get(id)!==n))
+      throw new Error("تعذر ترقية الخزنة دون تغيير الأرصدة.");
+  }
   return validateLedger({...current, schema:"rasd-ledger-v4", transfers:current.transfers??[],
     categories:current.categories??[], settlements:[...(current.schema==="rasd-ledger-v4"?current.settlements:[]),{...settlement}]});
 }
