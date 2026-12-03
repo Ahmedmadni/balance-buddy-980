@@ -84,7 +84,7 @@ describe("atomic offline debt settlements",()=>{
     expect(debtOutstandingMinor(reversed,"r")).toBe(10000);
     expect(reversed.schema).toBe("rasd-ledger-v4");
     expect(reversed.settlements).toHaveLength(2);
-    expect(reversed.settlements[1].reversesId).toBe("s");
+    expect(reversed.settlements?.[1]?.reversesId).toBe("s");
     expect(()=>reverseDebtSettlement(reversed,"s",{id:"rev2",date:"2026-12-03",note:"Duplicate",createdAt:stamp})).toThrow();
     expect(()=>removeDebt(reversed,"r")).toThrow();
   });
