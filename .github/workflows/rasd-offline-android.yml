@@ -149,7 +149,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Full reinstall, SAF, scheduler, transfers and entry regressions can exceed 30 min.
     # Keep every assertion and per-command timeout; allow the complete suite to finish.
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Enable emulator KVM
@@ -180,6 +180,49 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rasd-offline-android-emulator-evidence
+          path: android-offline-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
+  offline-debt-smoke:
+    needs: offline-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable emulator KVM
+        run: |
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: rasd-offline-android-beta-apk
+          path: offline-apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify debt settlements, reversals and encrypted v4 restore on offline emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 2048M
+          heap-size: 256M
+          disable-animations: true
+          emulator-options: -no-window -no-boot-anim -no-snapshot -noaudio -gpu swiftshader_indirect
+          script: |
+            set -euo pipefail
+            adb shell svc wifi disable || true
+            adb shell svc data disable || true
+            python3 scripts/android-offline-vault-persistence.py offline-apk/app-debug.apk
+            python3 scripts/android-offline-debts.py offline-apk/app-debug.apk
+      - name: Upload debt settlement emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rasd-debt-settlement-emulator-evidence
           path: android-offline-evidence
           if-no-files-found: warn
           retention-days: 14
