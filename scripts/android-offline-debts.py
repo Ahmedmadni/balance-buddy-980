@@ -28,9 +28,10 @@ def debts_tab():
     p.wait_text("الديون والتسويات")
 
 def replace_labeled(label,old_value,new_value):
+    t.locate(label)
     def field(ns):
         edits=[n for n in ns if p.visible(n) and n.get("class")=="android.widget.EditText"]
-        direct=next((n for n in edits if label in n.get("content-desc","") or label in n.get("text","")),None)
+        direct=next((n for n in edits if n.get("text")==old_value),None)
         if direct is not None:
             return direct
         label_node=p.find_text(ns,label)
@@ -74,29 +75,32 @@ def settle(button,wallet_label,old_amount,amount,note,operation):
     p.tap(t.locate(button,control=True))
     t.choose(wallet_label,p.WALLET)
     replace_labeled("مبلغ السداد بالريال",old_amount,amount)
+    t.locate("ملاحظة التسوية")
     p.enter_labeled("ملاحظة التسوية",note)
     p.tap(t.locate("تسجيل السداد محليًا",control=True))
     return e.wait_envelope_change(before,operation)
 
-def reverse_first(reason,operation):
+def reverse_payment(amount,reason,operation):
+    label="عكس التسوية بالكامل "+amount+" ر.س"
     before=p.envelope()
-    p.tap(t.locate("عكس التسوية بالكامل",control=True))
+    p.tap(t.locate(label,control=True))
     p.tap(t.locate("إلغاء العكس",control=True))
     assert p.envelope()==before,"Cancelling reversal changed the vault"
-    p.tap(t.locate("عكس التسوية",control=True))
+    p.tap(t.locate(label,control=True))
+    t.locate("سبب عكس التسوية")
     p.enter_labeled("سبب عكس التسوية",reason)
     p.tap(t.locate("تأكيد عكس التسوية وإضافة سجل",control=True))
     return e.wait_envelope_change(before,operation)
 
 def reports_are_read_only(snapshot):
-    p.tap(t.locate("تبويب الرئيسية",control=True))
+    e.open_vault("1,234.56")
     p.tap(t.locate("عرض التقارير المالية",control=True))
     p.wait_text("التقارير المالية المحلية")
     t.choose("حالة الفترة","الفترة الجارية حتى اليوم")
     p.wait_text("لا توجد حركات في الفترة المحددة.")
-    p.wait_text("تحصيلها وسدادها")
+    p.scroll_find("تحصيلها وسدادها")
     assert p.envelope()==snapshot,"Debt settlements leaked into or rewrote income/expense report"
-    p.tap(t.locate("العودة إلى الرئيسية",control=True))
+    e.open_vault("1,234.56")
     debts_tab()
 
 def main(apk):
@@ -108,59 +112,59 @@ def main(apk):
     debts_tab()
 
     # Receivable: partial receipt, full receipt, then two audited full reversals.
-    add_debt(RECEIVABLE,"مستحق لي","100.00","Synthetic CI receivable")
+    add_debt(RECEIVABLE,"مستحق لي","100.00","Synthetic_CI_receivable")
     before=p.envelope()
-    settle("تسجيل تحصيل","المحفظة المستلمة","100.00","40.25","CI partial receipt","partial receivable")
+    settle("تسجيل تحصيل","المحفظة المستلمة","100.00","40.25","CI_partial_receipt","partial receivable")
     reopen("1,274.81")
-    p.wait_text("المتبقي 59.75")
+    t.locate("المتبقي 59.75 ر.س")
     before_overpay=p.envelope()
     p.tap(t.locate("تسجيل تحصيل",control=True))
     t.choose("المحفظة المستلمة",p.WALLET)
     replace_labeled("مبلغ السداد بالريال","59.75","60.00")
-    p.enter_labeled("ملاحظة التسوية","CI overpayment must fail")
+    p.enter_labeled("ملاحظة التسوية","CI_overpayment_must_fail")
     p.tap(t.locate("تسجيل السداد محليًا",control=True))
-    p.wait_text("قيمة السداد تتجاوز المتبقي من الدين.")
+    t.locate("قيمة السداد تتجاوز المتبقي من الدين.")
     assert p.envelope()==before_overpay,"Overpayment attempt changed encrypted vault"
     replace_labeled("مبلغ السداد بالريال","60.00","59.75")
-    replace_labeled("ملاحظة التسوية","CI overpayment must fail","CI final receipt")
+    replace_labeled("ملاحظة التسوية","CI_overpayment_must_fail","CI_final_receipt")
     p.tap(t.locate("تسجيل السداد محليًا",control=True))
     after_full=e.wait_envelope_change(before_overpay,"full receivable settlement")
     assert after_full!=before_overpay
     reopen("1,334.56")
-    p.wait_text("مسدد بالكامل")
-    reopen("1,334.56")
-    p.wait_text("مسدد بالكامل")
-    reverse_first("CI reverse partial receipt","reverse partial receivable")
+    t.locate("مسدد بالكامل")
+    reverse_payment("40.25","CI_reverse_partial_receipt","reverse partial receivable")
     reopen("1,294.31")
-    p.wait_text("المتبقي 40.25")
-    reverse_first("CI reverse final receipt","reverse full receivable")
+    t.locate("المتبقي 40.25 ر.س")
+    reverse_payment("59.75","CI_reverse_final_receipt","reverse full receivable")
     reopen("1,234.56")
-    p.wait_text("المتبقي 100.00")
-    assert any(n.get("text")=="حذف الدين" and n.get("enabled")=="false" for n in p.nodes()),"Debt with settlement history can be deleted"
+    t.locate("المتبقي 100.00 ر.س")
+    delete=t.locate("حذف الدين")
+    assert delete.get("enabled")=="false","Debt with settlement history can be deleted"
     assert p.envelope()!=before
 
     # Payable: cash outflow, then a linked reversal restores the exact wallet amount.
-    add_debt(PAYABLE,"مستحق عليّ","50.00","Synthetic CI payable")
-    settle("تسجيل سداد","المحفظة التي سيتم السداد منها","50.00","20.00","CI partial payment","partial payable")
-    reopen("1,214.56")
-    p.wait_text("المتبقي 30.00")
-    reverse_first("CI reverse payable","reverse payable")
     reopen("1,234.56")
-    p.wait_text("المتبقي 50.00")
+    add_debt(PAYABLE,"مستحق عليّ","50.00","Synthetic_CI_payable")
+    settle("تسجيل سداد","المحفظة التي سيتم السداد منها","50.00","20.00","CI_partial_payment","partial payable")
+    reopen("1,214.56")
+    t.locate("المتبقي 30.00 ر.س")
+    reverse_payment("20.00","CI_reverse_payable","reverse payable")
+    reopen("1,234.56")
+    t.locate("المتبقي 50.00 ر.س")
 
     saved=p.envelope()
-    for secret in [RECEIVABLE,PAYABLE,"Synthetic CI receivable","Synthetic CI payable",
-                   "CI partial receipt","CI final receipt","CI reverse partial receipt",
-                   "CI reverse final receipt","CI partial payment","CI reverse payable"]:
+    for secret in [RECEIVABLE,PAYABLE,"Synthetic_CI_receivable","Synthetic_CI_payable",
+                   "CI_partial_receipt","CI_final_receipt","CI_reverse_partial_receipt",
+                   "CI_reverse_final_receipt","CI_partial_payment","CI_reverse_payable"]:
         assert secret not in saved,"Plaintext debt or settlement data leaked into encrypted envelope"
     reports_are_read_only(saved)
     p.reinstall_restore(apk,saved,expected_preview="6 تسويات")
     debts_tab()
-    p.wait_text(RECEIVABLE)
-    p.wait_text(PAYABLE)
-    p.wait_text("المتبقي 100.00")
-    p.wait_text("المتبقي 50.00")
-    p.wait_text("عكس تسوية")
+    t.locate(RECEIVABLE)
+    t.locate(PAYABLE)
+    t.locate("المتبقي 100.00 ر.س")
+    t.locate("المتبقي 50.00 ر.س")
+    p.scroll_find("عكس تسوية")
     assert p.envelope()==saved,"v4 encrypted debt history changed after reinstall restore"
     balance("1,234.56")
     print("PASS: actual offline receivable/payable partial and full settlements, wallet cash effects, full reversal audit records, report isolation, protected debt history, encrypted v4 preview, reinstall restore and durable restart.")

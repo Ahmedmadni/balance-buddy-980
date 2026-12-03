@@ -212,12 +212,7 @@ jobs:
           heap-size: 256M
           disable-animations: true
           emulator-options: -no-window -no-boot-anim -no-snapshot -noaudio -gpu swiftshader_indirect
-          script: |
-            set -euo pipefail
-            adb shell svc wifi disable || true
-            adb shell svc data disable || true
-            python3 scripts/android-offline-vault-persistence.py offline-apk/app-debug.apk
-            python3 scripts/android-offline-debts.py offline-apk/app-debug.apk
+          script: bash scripts/android-offline-emulator-smoke.sh offline-apk/app-debug.apk debts
       - name: Upload debt settlement emulator evidence
         if: always()
         uses: actions/upload-artifact@v4

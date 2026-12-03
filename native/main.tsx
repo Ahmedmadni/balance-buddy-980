@@ -666,7 +666,7 @@ function OfflineRasd() {
   function beginDebtEdit(debt: LocalDebt) {
     if (busyRef.current || deletingDebt !== null || settlingDebt !== null || reversingSettlement !== null) return;
     setEditingDebt(debt.id); setName(debt.person); setDirection(debt.direction);
-    setAmount((debt.amountMinor / 100).toFixed(2)); setNote(debt.note); setDueDate(debt.dueDate ?? "");
+    setAmount(formatReportMinor(debt.amountMinor).replace(/,/g,"").replace(" ر.س","")); setNote(debt.note); setDueDate(debt.dueDate ?? "");
     debtForm.current?.scrollIntoView({block:"start"});
   }
   function beginDebtSettlement(debt: LocalDebt) {
@@ -677,7 +677,7 @@ function OfflineRasd() {
     if (outstanding <= 0) { setError("هذا الدين مسدد بالكامل."); return; }
     clearDebtForm();
     setSettlingDebt(debt.id); setSettlementWallet(current.wallets[0].id);
-    setSettlementAmount((outstanding/100).toFixed(2)); setSettlementDate(today());
+    setSettlementAmount(formatReportMinor(outstanding).replace(/,/g,"").replace(" ر.س","")); setSettlementDate(today());
     debtForm.current?.scrollIntoView({block:"start"});
   }
   function saveDebtSettlement(id: string) {
@@ -1070,7 +1070,7 @@ function OfflineRasd() {
             const reversedIds = new Set(history.filter(p=>p.reversesId).map(p=>p.reversesId!));
             const outstanding = debtOutstandingMinor(ledger,d.id);
             return <div key={d.id}>
-              <div className="item"><span>{d.person}<small>{d.direction==="owed_to_me"?"مستحق لي":"مستحق عليّ"} • الأصل {fmt(d.amountMinor)} • المتبقي {fmt(outstanding)}{d.dueDate?" • "+d.dueDate:""}{d.note?" • "+d.note:""}</small></span><b>{fmt(outstanding)}</b></div>
+              <div className="item"><span>{d.person}<small>{d.direction==="owed_to_me"?"مستحق لي":"مستحق عليّ"} • الأصل {fmt(d.amountMinor)}{d.dueDate?" • "+d.dueDate:""}{d.note?" • "+d.note:""}</small><small>المتبقي {fmt(outstanding)}</small></span><b>{fmt(outstanding)}</b></div>
               <button className="secondary" disabled={busy||editingDebt!==null||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||outstanding===0||ledger.wallets.length===0}
                 onClick={()=>beginDebtSettlement(d)}>{outstanding===0?"مسدد بالكامل":d.direction==="owed_to_me"?"تسجيل تحصيل":"تسجيل سداد"}</button>{" "}
               <button className={editingDebt===d.id?"primary":"secondary"} disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(editingDebt!==null&&editingDebt!==d.id)}
@@ -1087,7 +1087,7 @@ function OfflineRasd() {
                   return <div className="item" key={p.id}>
                     <span>{p.reversesId?"عكس تسوية":"تسوية"} • {fmt(p.amountMinor)}<small>{walletName} • {p.date}{p.note?" • "+p.note:""}{alreadyReversed?" • تم عكسها":""}</small></span>
                     {!p.reversesId&&!alreadyReversed && <button className={reversingSettlement===p.id?"danger":"secondary"} disabled={busy||settlingDebt!==null||editingDebt!==null||deletingDebt!==null||(reversingSettlement!==null&&reversingSettlement!==p.id)}
-                      onClick={()=>{setReversingSettlement(reversingSettlement===p.id?null:p.id);setSettlementNote("");}}>{reversingSettlement===p.id?"إلغاء العكس":"عكس التسوية بالكامل"}</button>}
+                      onClick={()=>{setReversingSettlement(reversingSettlement===p.id?null:p.id);setSettlementNote("");}}>{reversingSettlement===p.id?"إلغاء العكس":`عكس التسوية بالكامل ${fmt(p.amountMinor)}`}</button>}
                     {reversingSettlement===p.id && <div>
                       <Field label="سبب عكس التسوية"><input disabled={busy} maxLength={400} value={settlementNote} onChange={e=>setSettlementNote(e.target.value)}/></Field>
                       <button className="danger" disabled={busy||!settlementNote.trim()} onClick={()=>confirmSettlementReversal(d.id,p.id)}>تأكيد عكس التسوية وإضافة سجل</button>
