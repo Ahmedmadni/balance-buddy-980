@@ -94,7 +94,7 @@ function OfflineRasd() {
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
   const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number } | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
   const [importing, setImporting] = useState<RasdVaultFile | null>(null);
   const [importPassword, setImportPassword] = useState("");
@@ -343,7 +343,8 @@ function OfflineRasd() {
         entries: unlocked.ledger.entries.length,
         debts: unlocked.ledger.debts.length,
         ...(unlocked.ledger.schema !== "rasd-ledger-v1" ? {transfers: unlocked.ledger.transfers.length} : {}),
-        ...(unlocked.ledger.schema === "rasd-ledger-v3" ? {categories: unlocked.ledger.categories.length} : {}),
+        ...(["rasd-ledger-v3","rasd-ledger-v4"].includes(unlocked.ledger.schema) ? {categories: unlocked.ledger.categories.length} : {}),
+        ...(unlocked.ledger.schema === "rasd-ledger-v4" ? {settlements: unlocked.ledger.settlements.length} : {}),
       });
       setPassword("");
       setRecoveryInput("");
