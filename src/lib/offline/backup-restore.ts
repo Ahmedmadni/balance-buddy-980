@@ -28,7 +28,7 @@ function summarize(opened: OpenedVault): BackupSummary {
     debts: ledger.debts.length,
     balanceMinor: ledgerBalances(ledger).totalMinor,
     ...(ledger.schema !== "rasd-ledger-v1" ? { transfers: ledger.transfers.length } : {}),
-    ...(["rasd-ledger-v3","rasd-ledger-v4"].includes(ledger.schema) ? { categories: ledger.categories.length } : {}),
+    ...((ledger.schema === "rasd-ledger-v3" || ledger.schema === "rasd-ledger-v4") ? { categories: ledger.categories.length } : {}),
     ...(ledger.schema === "rasd-ledger-v4" ? { settlements: ledger.settlements.length } : {}),
     currency: "SAR",
   };
