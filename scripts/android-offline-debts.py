@@ -122,6 +122,7 @@ def main(apk):
     p.wait_text("قيمة السداد تتجاوز المتبقي من الدين.")
     assert p.envelope()==before_overpay,"Overpayment attempt changed encrypted vault"
     replace_labeled("مبلغ السداد بالريال","60.00","59.75")
+    replace_labeled("ملاحظة التسوية","CI overpayment must fail","CI final receipt")
     p.tap(t.locate("تسجيل السداد محليًا",control=True))
     after_full=e.wait_envelope_change(before_overpay,"full receivable settlement")
     assert after_full!=before_overpay
