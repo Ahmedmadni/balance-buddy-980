@@ -2,6 +2,8 @@
 set -euo pipefail
 APP="app.lovable.rasd.local"
 APK="${1:?APK required}"
+MODE="${2:-full}"
+case "$MODE" in full|debts) ;; *) echo "Unknown smoke mode"; exit 2 ;; esac
 EVIDENCE=android-offline-evidence
 mkdir -p "$EVIDENCE"
 adb install -r "$APK"
@@ -34,6 +36,12 @@ echo "PASS: Rasd local-only setup screen renders with network disabled."
 
 # Actual financial persistence and password unlock, not merely setup rendering.
 python3 scripts/android-offline-vault-persistence.py "$APK"
+
+# Separate debt job shares the verified setup and synthetic v1 fixture.
+if [ "$MODE" = debts ]; then
+  python3 scripts/android-offline-debts.py "$APK"
+  exit 0
+fi
 
 # Verify actual user-selected SAF output, not merely the restore picker.
 python3 scripts/android-offline-document-export.py
