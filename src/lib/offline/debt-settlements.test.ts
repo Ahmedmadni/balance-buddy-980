@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  appendCategory, appendDebt, appendDebtSettlement, appendTransfer, correctDebt,
-  debtOutstandingMinor, debtTotals, emptyLedger, ledgerBalances, removeDebt,
+  appendCategory, appendDebt, appendDebtSettlement, appendEntry, appendTransfer, assignEntryCategory, correctDebt,
+  debtOutstandingMinor, debtTotals, emptyLedger, ledgerBalances, removeCategory, removeDebt, renameCategory,
   reverseDebtSettlement, validateLedger, type LocalDebt, type LocalDebtSettlement,
 } from "./ledger";
 import { reportPeriod, summarizeReport } from "./report-periods";
