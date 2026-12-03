@@ -261,13 +261,13 @@ export function renameCategory(ledger: LocalLedger, id: string, name: string): L
   return validateLedger({...ledger, categories: ledger.categories.map(c => c.id === id ? {...c,name} : c)});
 }
 export function removeCategory(ledger: LocalLedger, id: string): LocalLedger {
-  if (ledger.schema !== "rasd-ledger-v3" || !ledger.categories.some(c => c.id === id))
+  if (!["rasd-ledger-v3","rasd-ledger-v4"].includes(ledger.schema) || !ledger.categories.some(c => c.id === id))
     throw new Error("التصنيف غير موجود.");
   if (ledger.entries.some(e => e.categoryId === id)) throw new Error("التصنيف مرتبط بحركات مالية.");
   return validateLedger({...ledger, categories: ledger.categories.filter(c => c.id !== id)});
 }
 export function assignEntryCategory(ledger: LocalLedger, entryId: string, categoryId: string | null): LocalLedger {
-  if (ledger.schema !== "rasd-ledger-v3" || !ledger.entries.some(e => e.id === entryId))
+  if (!["rasd-ledger-v3","rasd-ledger-v4"].includes(ledger.schema) || !ledger.entries.some(e => e.id === entryId))
     throw new Error("الحركة المطلوبة غير موجودة أو الخزنة غير مهيأة للتصنيفات.");
   return checkedEntrySnapshot(ledger, ledger.entries.map(e => {
     if (e.id !== entryId) return e;
