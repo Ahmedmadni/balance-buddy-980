@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""CI-only real Android UI test for local debt settlement and v4 restore."""
+import importlib.util
+import os
+import time
+from pathlib import Path
+
+spec=importlib.util.spec_from_file_location("entries",Path(__file__).with_name("android-offline-entries.py"))
+e=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(e)
+t=e.t
+p=t.p
+RECEIVABLE="OfflineCiReceivable9271"
+PAYABLE="OfflineCiPayable9271"
+
+def debts_tab():
+    ns=p.nodes()
+    node=next((n for n in ns if p.visible(n) and n.get("text")=="تبويب الديون"
+               and n.get("clickable")=="true" and n.get("enabled")=="true"),None)
+    if node is not None:
+        p.tap(node)
+    else:
+        view=next(n for n in ns if p.visible(n) and n.get("class")=="android.webkit.WebView")
+        x1,y1,x2,y2=t.bounds(view)
+        p.shell("input","tap",str(x1+round((x2-x1)*.3)),str(y2-round((y2-y1)*.04)))
+        time.sleep(.5)
+    p.wait_text("الديون والتسويات")
+
+def replace_labeled(label,old_value,new_value):
+    def field(ns):
+        edits=[n for n in ns if p.visible(n) and n.get("class")=="android.widget.EditText"]
+        direct=next((n for n in edits if label in n.get("content-desc","") or label in n.get("text","")),None)
+        if direct is not None:
+            return direct
+        label_node=p.find_text(ns,label)
+        if label_node is None:
+            return None
+        bottom=t.bounds(label_node)[3]
+        below=[n for n in edits if t.bounds(n)[1]>=bottom-12]
+        return min(below,key=lambda n:t.bounds(n)[1]) if below else None
+    node=p.wait_for(field,"field "+label)
+    p.tap(node)
+    p.shell("input","keyevent","123")
+    p.shell("input","keyevent",*["67"]*len(old_value))
+    p.shell("input","text",new_value)
+    time.sleep(.5)
+    if "mInputShown=true" in p.shell("dumpsys","input_method") or "mIsInputViewShown=true" in p.shell("dumpsys","input_method"):
+        p.shell("input","keyevent","4")
+        time.sleep(.4)
+
+def reopen(expected):
+    e.open_vault(expected)
+    debts_tab()
+
+def balance(expected):
+    p.wallet_tab()
+    t.assert_wallet_balance(p.WALLET,expected+" ر.س")
+    p.wait_text(expected)
+
+def add_debt(person,kind,amount,note):
+    before=p.envelope()
+    p.enter_labeled("اسم الطرف",person)
+    t.choose("النوع",kind)
+    p.enter_labeled("المبلغ الأصلي بالريال",amount)
+    p.enter_labeled("ملاحظات",note)
+    p.tap(t.locate("حفظ الدين",control=True))
+    after=e.wait_envelope_change(before,"create debt "+person)
+    assert person not in after and p.PASS not in after
+    return after
+
+def settle(button,wallet_label,old_amount,amount,note,operation):
+    before=p.envelope()
+    p.tap(t.locate(button,control=True))
+    t.choose(wallet_label,p.WALLET)
+    replace_labeled("مبلغ السداد بالريال",old_amount,amount)
+    p.enter_labeled("ملاحظة التسوية",note)
+    p.tap(t.locate("تسجيل السداد محليًا",control=True))
+    return e.wait_envelope_change(before,operation)
+
+def reverse_first(reason,operation):
+    before=p.envelope()
+    p.tap(t.locate("عكس التسوية",control=True))
+    p.tap(t.locate("إلغاء العكس",control=True))
+    assert p.envelope()==before,"Cancelling reversal changed the vault"
+    p.tap(t.locate("عكس التسوية",control=True))
+    p.enter_labeled("سبب عكس التسوية",reason)
+    p.tap(t.locate("تأكيد عكس التسوية وإضافة سجل",control=True))
+    return e.wait_envelope_change(before,operation)
+
+def reports_are_read_only(snapshot):
+    p.tap(t.locate("تبويب الرئيسية",control=True))
+    p.tap(t.locate("عرض التقارير المالية",control=True))
+    p.wait_text("التقارير المالية المحلية")
+    t.choose("حالة الفترة","الفترة الجارية حتى اليوم")
+    p.wait_text("لا توجد حركات في الفترة المحددة.")
+    p.wait_text("تحصيلها وسدادها")
+    assert p.envelope()==snapshot,"Debt settlements leaked into or rewrote income/expense report"
+    p.tap(t.locate("العودة إلى الرئيسية",control=True))
+    debts_tab()
+
+def main(apk):
+    assert os.environ.get("GITHUB_ACTIONS")=="true","CI only"
+    assert p.shell("getprop","ro.kernel.qemu").strip()=="1" or p.shell("getprop","ro.boot.qemu").strip()=="1"
+    assert p.shell("settings","get","global","wifi_on").strip()=="0"
+    assert p.shell("settings","get","global","mobile_data").strip()=="0"
+    e.open_vault("1,234.56")
+    debts_tab()
+
+    # Receivable: partial receipt, full receipt, then two audited full reversals.
+    add_debt(RECEIVABLE,"مستحق لي","100.00","Synthetic CI receivable")
+    before=p.envelope()
+    settle("تسجيل تحصيل","المحفظة المستلمة","100.00","40.25","CI partial receipt","partial receivable")
+    reopen("1,274.81")
+    p.wait_text("المتبقي 59.75")
+    settle("تسجيل تحصيل","المحفظة المستلمة","59.75","59.75","CI final receipt","full receivable")
+    reopen("1,334.56")
+    p.wait_text("مسدد بالكامل")
+    reverse_first("CI reverse partial receipt","reverse partial receivable")
+    reopen("1,294.31")
+    p.wait_text("المتبقي 40.25")
+    reverse_first("CI reverse final receipt","reverse full receivable")
+    reopen("1,234.56")
+    p.wait_text("المتبقي 100.00")
+    assert any(n.get("text")=="حذف الدين" and n.get("enabled")=="false" for n in p.nodes()),"Debt with settlement history can be deleted"
+    assert p.envelope()!=before
+
+    # Payable: cash outflow, then a linked reversal restores the exact wallet amount.
+    add_debt(PAYABLE,"مستحق عليّ","50.00","Synthetic CI payable")
+    settle("تسجيل سداد","المحفظة التي سيتم السداد منها","50.00","20.00","CI partial payment","partial payable")
+    reopen("1,214.56")
+    p.wait_text("المتبقي 30.00")
+    reverse_first("CI reverse payable","reverse payable")
+    reopen("1,234.56")
+    p.wait_text("المتبقي 50.00")
+
+    saved=p.envelope()
+    assert RECEIVABLE not in saved and PAYABLE not in saved,"Debt plaintext leaked into encrypted envelope"
+    reports_are_read_only(saved)
+    p.reinstall_restore(apk,saved,expected_preview="6 تسويات")
+    debts_tab()
+    p.wait_text(RECEIVABLE)
+    p.wait_text(PAYABLE)
+    p.wait_text("المتبقي 100.00")
+    p.wait_text("المتبقي 50.00")
+    p.wait_text("عكس تسوية")
+    assert p.envelope()==saved,"v4 encrypted debt history changed after reinstall restore"
+    balance("1,234.56")
+    print("PASS: actual offline receivable/payable partial and full settlements, wallet cash effects, full reversal audit records, report isolation, protected debt history, encrypted v4 preview, reinstall restore and durable restart.")
+
+if __name__=="__main__":
+    main(sys.argv[1])
