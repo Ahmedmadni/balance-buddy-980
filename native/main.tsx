@@ -94,7 +94,7 @@ function OfflineRasd() {
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
   const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number } | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
   const [importing, setImporting] = useState<RasdVaultFile | null>(null);
   const [importPassword, setImportPassword] = useState("");
@@ -343,7 +343,8 @@ function OfflineRasd() {
         entries: unlocked.ledger.entries.length,
         debts: unlocked.ledger.debts.length,
         ...(unlocked.ledger.schema !== "rasd-ledger-v1" ? {transfers: unlocked.ledger.transfers.length} : {}),
-        ...(unlocked.ledger.schema === "rasd-ledger-v3" ? {categories: unlocked.ledger.categories.length} : {}),
+        ...((unlocked.ledger.schema === "rasd-ledger-v3" || unlocked.ledger.schema === "rasd-ledger-v4") ? {categories: unlocked.ledger.categories.length} : {}),
+        ...(unlocked.ledger.schema === "rasd-ledger-v4" ? {settlements: unlocked.ledger.settlements.length} : {}),
       });
       setPassword("");
       setRecoveryInput("");
@@ -816,7 +817,7 @@ function OfflineRasd() {
     <Field label={importMethod==="password"?"كلمة مرور النسخة":"رمز استرداد النسخة"}><input disabled={busy} type="password" value={importPassword} onChange={e=>{importRevision.current++;setImportPassword(e.target.value);setImportPreview(null);setImportConfirm("");}}/></Field>
     <button className="secondary full" disabled={busy||!importPassword} onClick={previewBackup}>فحص ومعاينة النسخة</button>
     {!!importPreview && <>
-      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
+      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
       {!!file && <Field label="كلمة المرور الرئيسية للخزنة الحالية"><input disabled={busy} type="password" autoComplete="current-password" value={importMaster} onChange={e=>setImportMaster(e.target.value)}/></Field>}
       <Field label="للتأكيد، اكتب «استبدال» أو RESTORE"><input disabled={busy} value={importConfirm} onChange={e=>setImportConfirm(e.target.value)} /></Field>
       <button className="danger full" disabled={busy||!isRestoreConfirmation(importConfirm)||!!file&&!importMaster} onClick={restoreBackup}><FileUp size={18}/> استعادة النسخة المشفرة</button>
@@ -863,7 +864,7 @@ function OfflineRasd() {
         <button className="secondary full" disabled={busy} onClick={checkRecoveryCandidate}>فحص وفك تشفير النسخة المحددة</button>
         {!!verifiedSummary && <>
           <div className="message good" role="status">
-            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}.
+            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}.
             تحقق من عدد السجلات قبل استبدال الملف الرئيسي.
           </div>
           <Field label="للتأكيد اكتب «اعتماد»"><input value={recoveryDecision} onChange={e=>setRecoveryDecision(e.target.value)}/></Field>
