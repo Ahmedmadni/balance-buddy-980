@@ -149,7 +149,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Full reinstall, SAF, scheduler, transfers and entry regressions can exceed 30 min.
     # Keep every assertion and per-command timeout; allow the complete suite to finish.
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Enable emulator KVM
