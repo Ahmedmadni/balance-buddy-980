@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   appendCategory, appendDebt, appendDebtSettlement, appendTransfer, correctDebt,
   debtOutstandingMinor, debtTotals, emptyLedger, ledgerBalances, removeDebt,
-  removeDebtSettlement, validateLedger, type LocalDebt, type LocalDebtSettlement,
+  reverseDebtSettlement, validateLedger, type LocalDebt, type LocalDebtSettlement,
 } from "./ledger";
 import { reportPeriod, summarizeReport } from "./report-periods";
 
@@ -59,6 +59,9 @@ describe("atomic offline debt settlements",()=>{
     for(const item of invalid) expect(()=>appendDebtSettlement(old,item)).toThrow();
     const once=appendDebtSettlement(old,payment("s","r","cash",1));
     expect(()=>appendDebtSettlement(once,payment("s","r","cash",1))).toThrow();
+    const reversed=reverseDebtSettlement(once,"s",{id:"rev",date:"2026-12-03",note:"Reversal",createdAt:stamp});
+    expect(()=>validateLedger({...reversed,settlements:[...reversed.settlements,{...reversed.settlements[1],id:"rev2"}]})).toThrow();
+    expect(()=>validateLedger({...reversed,settlements:[reversed.settlements[0],{...reversed.settlements[1],amountMinor:2}]})).toThrow();
     expect(old.schema).toBe("rasd-ledger-v1");
     expect(old.debts[0].amountMinor).toBe(10000);
   });
@@ -76,12 +79,14 @@ describe("atomic offline debt settlements",()=>{
     const old=appendDebt(start(),debt("r","owed_to_me",10000));
     const paid=appendDebtSettlement(old,payment("s","r","cash",2500));
     expect(ledgerBalances(paid).walletMinor.get("cash")).toBe(102500);
-    const reversed=removeDebtSettlement(paid,"s");
+    const reversed=reverseDebtSettlement(paid,"s",{id:"rev",date:"2026-12-03",note:"Reversal",createdAt:stamp});
     expect(ledgerBalances(reversed)).toEqual(ledgerBalances(old));
     expect(debtOutstandingMinor(reversed,"r")).toBe(10000);
     expect(reversed.schema).toBe("rasd-ledger-v4");
-    expect(()=>removeDebtSettlement(reversed,"s")).toThrow();
-    expect(removeDebt(reversed,"r").debts).toHaveLength(0);
+    expect(reversed.settlements).toHaveLength(2);
+    expect(reversed.settlements[1].reversesId).toBe("s");
+    expect(()=>reverseDebtSettlement(reversed,"s",{id:"rev2",date:"2026-12-03",note:"Duplicate",createdAt:stamp})).toThrow();
+    expect(()=>removeDebt(reversed,"r")).toThrow();
   });
   test("upgrades v1, v2 and v3 without losing transfers, categories, entries or balances",()=>{
     const v1=appendDebt(start(),debt("r","owed_to_me",5000));
