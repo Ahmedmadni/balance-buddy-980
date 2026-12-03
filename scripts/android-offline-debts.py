@@ -149,7 +149,10 @@ def main(apk):
     p.wait_text("المتبقي 50.00")
 
     saved=p.envelope()
-    assert RECEIVABLE not in saved and PAYABLE not in saved,"Debt plaintext leaked into encrypted envelope"
+    for secret in [RECEIVABLE,PAYABLE,"Synthetic CI receivable","Synthetic CI payable",
+                   "CI partial receipt","CI final receipt","CI reverse partial receipt",
+                   "CI reverse final receipt","CI partial payment","CI reverse payable"]:
+        assert secret not in saved,"Plaintext debt or settlement data leaked into encrypted envelope"
     reports_are_read_only(saved)
     p.reinstall_restore(apk,saved,expected_preview="6 تسويات")
     debts_tab()
