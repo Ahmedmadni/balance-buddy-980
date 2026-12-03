@@ -250,3 +250,40 @@ export function assignEntryCategory(ledger: LocalLedger, entryId: string, catego
     return next;
   }));
 }
+
+
+/** Debt declarations are receivables/payables, not cash movements.
+ * Settlements require a separate, atomic wallet transaction in a future schema. */
+export function debtTotals(ledger: LocalLedger) {
+  let receivable = 0n, payable = 0n;
+  for (const d of ledger.debts) {
+    if (d.direction === "owed_to_me") receivable += BigInt(d.amountMinor);
+    else payable += BigInt(d.amountMinor);
+  }
+  return { receivableMinor: safeMinor(receivable), payableMinor: safeMinor(payable),
+    netMinor: safeMinor(receivable - payable) };
+}
+export type DebtCorrection = Pick<LocalDebt, "person" | "direction" | "amountMinor" | "note" | "dueDate">;
+function checkDebtDueDate(dueDate: string | null) {
+  if (dueDate !== null && !realDate(dueDate)) throw new Error("تاريخ الاستحقاق غير صحيح.");
+}
+function checkedDebtSnapshot(ledger: LocalLedger, debts: LocalDebt[]): LocalLedger {
+  const next = validateLedger({...ledger, debts});
+  debtTotals(next);
+  return next;
+}
+export function appendDebt(ledger: LocalLedger, debt: LocalDebt): LocalLedger {
+  checkDebtDueDate(debt.dueDate);
+  return checkedDebtSnapshot(ledger, [...ledger.debts, {...debt}]);
+}
+export function correctDebt(ledger: LocalLedger, id: string, correction: DebtCorrection): LocalLedger {
+  if (!ledger.debts.some(d => d.id === id)) throw new Error("الدين المطلوب غير موجود.");
+  const {person, direction, amountMinor, note, dueDate} = correction;
+  checkDebtDueDate(dueDate);
+  return checkedDebtSnapshot(ledger, ledger.debts.map(d => d.id === id
+    ? {...d, person, direction, amountMinor, note, dueDate} : d));
+}
+export function removeDebt(ledger: LocalLedger, id: string): LocalLedger {
+  if (!ledger.debts.some(d => d.id === id)) throw new Error("الدين المطلوب غير موجود.");
+  return checkedDebtSnapshot(ledger, ledger.debts.filter(d => d.id !== id));
+}
