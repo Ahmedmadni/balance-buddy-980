@@ -23,8 +23,8 @@ type LedgerRecords = {
 /** Old vaults remain readable. A new schema prevents older clients from
  * silently ignoring transfers and displaying incorrect wallet balances. */
 export type LocalLedger = LedgerRecords & (
-  { schema: "rasd-ledger-v1"; transfers?: never; categories?: never } |
-  { schema: "rasd-ledger-v2"; transfers: LocalTransfer[]; categories?: never } |
+  { schema: "rasd-ledger-v1"; transfers?: never; categories?: never; settlements?: never } |
+  { schema: "rasd-ledger-v2"; transfers: LocalTransfer[]; categories?: never; settlements?: never } |
   { schema: "rasd-ledger-v3"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements?: never } |
   { schema: "rasd-ledger-v4"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements: LocalDebtSettlement[] }
 );
