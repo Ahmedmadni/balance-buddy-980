@@ -46,3 +46,6 @@ python3 scripts/android-offline-transfers.py "$APK"
 
 # Actual entry edit and delete, using the synthetic vault after transfer checks.
 python3 scripts/android-offline-entries.py
+
+# Dedicated v3 category and report checks with synthetic reinstall.
+python3 scripts/android-offline-categories.py "$APK"
