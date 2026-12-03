@@ -125,6 +125,7 @@ def main(apk):
     p.tap(t.locate("تسجيل السداد محليًا",control=True))
     after_full=e.wait_envelope_change(before_overpay,"full receivable settlement")
     assert after_full!=before_overpay
+    reopen("1,334.56")
     p.wait_text("مسدد بالكامل")
     reopen("1,334.56")
     p.wait_text("مسدد بالكامل")
