@@ -80,7 +80,7 @@ def settle(button,wallet_label,old_amount,amount,note,operation):
 
 def reverse_first(reason,operation):
     before=p.envelope()
-    p.tap(t.locate("عكس التسوية",control=True))
+    p.tap(t.locate("عكس التسوية بالكامل",control=True))
     p.tap(t.locate("إلغاء العكس",control=True))
     assert p.envelope()==before,"Cancelling reversal changed the vault"
     p.tap(t.locate("عكس التسوية",control=True))
