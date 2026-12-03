@@ -85,7 +85,27 @@ def main(apk):
     report(RENAMED,renamed)
     p.reinstall_restore(apk,renamed,expected_preview="1 تصنيفات",expected_balance="1,200.00")
     report(RENAMED,renamed)
-    print("PASS: offline v3 category creation, assignment, protected deletion, rename, exact categorized report and encrypted reinstall restore.")
+    e.open_vault("1,200.00")
+    e.entries_tab()
+    p.tap(t.locate("تعديل الحركة",control=True))
+    t.choose("التصنيف (اختياري)","غير مصنف")
+    p.tap(t.locate("حفظ تعديل الحركة",control=True))
+    detached=e.wait_envelope_change(renamed,"detach category")
+    e.open_vault("1,200.00")
+    e.entries_tab()
+    manage()
+    p.tap(t.locate("حذف التصنيف",control=True))
+    cancel=t.locate("إلغاء حذف التصنيف",control=True)
+    assert p.envelope()==detached,"Category deletion committed without confirmation"
+    p.tap(cancel)
+    t.locate("حذف التصنيف",control=True)
+    assert p.envelope()==detached,"Cancellation changed vault"
+    p.tap(t.locate("حذف التصنيف",control=True))
+    p.tap(t.locate("تأكيد حذف التصنيف",control=True))
+    removed=e.wait_envelope_change(detached,"confirmed category deletion")
+    e.open_vault("1,200.00")
+    report("غير مصنف (دون تصنيف)",removed)
+    print("PASS: offline v3 category creation, assignment, protected deletion, rename, exact report, encrypted reinstall restore, detach and confirmed deletion.")
     
 if __name__=="__main__":
     main(sys.argv[1])
