@@ -88,6 +88,16 @@ describe("atomic offline debt settlements",()=>{
     expect(()=>reverseDebtSettlement(reversed,"s",{id:"rev2",date:"2026-12-03",note:"Duplicate",createdAt:stamp})).toThrow();
     expect(()=>removeDebt(reversed,"r")).toThrow();
   });
+  test("reversing a payable settlement restores the exact wallet debit",()=>{
+    const old=appendDebt(start(),debt("p","i_owe",10000));
+    const paid=appendDebtSettlement(old,payment("p1","p","bank",2500));
+    expect(ledgerBalances(paid).walletMinor.get("bank")).toBe(47500);
+    expect(debtOutstandingMinor(paid,"p")).toBe(7500);
+    const reversed=reverseDebtSettlement(paid,"p1",{id:"pr1",date:"2026-12-03",note:"Reversal",createdAt:stamp});
+    expect(ledgerBalances(reversed).walletMinor.get("bank")).toBe(50000);
+    expect(debtOutstandingMinor(reversed,"p")).toBe(10000);
+    expect(debtTotals(reversed).payableMinor).toBe(10000);
+  });
   test("upgrades v1, v2 and v3 without losing transfers, categories, entries or balances",()=>{
     const v1=appendDebt(start(),debt("r","owed_to_me",5000));
     const v2=appendTransfer(v1,{id:"t",fromWalletId:"cash",toWalletId:"bank",amountMinor:100,note:"",date:"2026-12-03",createdAt:stamp});
