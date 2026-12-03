@@ -104,7 +104,7 @@ def main(apk):
     p.tap(t.locate("تأكيد حذف التصنيف",control=True))
     removed=e.wait_envelope_change(detached,"confirmed category deletion")
     e.open_vault("1,200.00")
-    report("غير مصنف (دون تصنيف)",removed)
+    report("غير مصنف",removed)  # UI accessibility tree exposes the base label separately from its suffix.
     print("PASS: offline v3 category creation, assignment, protected deletion, rename, exact report, encrypted reinstall restore, detach and confirmed deletion.")
     
 if __name__=="__main__":
