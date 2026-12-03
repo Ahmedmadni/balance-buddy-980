@@ -2,6 +2,7 @@
 """CI-only real Android UI test for local debt settlement and v4 restore."""
 import importlib.util
 import os
+import sys
 import time
 from pathlib import Path
 
