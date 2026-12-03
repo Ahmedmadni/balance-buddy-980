@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, ledgerBalances, appendEntry, correctEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, assignEntryCategory, type LocalCategory,
+  emptyLedger, parseSAR, ledgerBalances, appendEntry, correctEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, assignEntryCategory, type LocalCategory, appendDebt,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -650,12 +650,12 @@ function OfflineRasd() {
   }
   function addDebt() {
     void action(async () => {
-      if (!name.trim()) throw new Error("أدخل اسم الطرف.");
-      if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new Error("تاريخ الاستحقاق غير صحيح.");
-      await commit({ ...ledger, debts: [...ledger.debts, {
+      const current = opened.current?.ledger;
+      if (!current) throw new Error("افتح الخزنة أولًا.");
+      await commit(appendDebt(current, {
         id: crypto.randomUUID(), person: name.trim(), direction, amountMinor: parseSAR(amount),
         note: note.trim(), dueDate: dueDate || null, createdAt: stamp(),
-      }] });
+      }));
     });
   }
   async function chooseBackup(event: React.ChangeEvent<HTMLInputElement>) {
