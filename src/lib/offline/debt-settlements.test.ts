@@ -98,6 +98,38 @@ describe("atomic offline debt settlements",()=>{
     expect(debtOutstandingMinor(reversed,"p")).toBe(10000);
     expect(debtTotals(reversed).payableMinor).toBe(10000);
   });
+  test("multiple payments and one reversal preserve both debt and wallet reconciliation",()=>{
+    const old=appendDebt(start(),debt("r","owed_to_me",10000));
+    const one=appendDebtSettlement(old,payment("s1","r","cash",4025));
+    const full=appendDebtSettlement(one,payment("s2","r","bank",5975));
+    const undone=reverseDebtSettlement(full,"s1",{id:"rev1",date:"2026-12-03",note:"Correction",createdAt:stamp});
+    expect(ledgerBalances(undone).walletMinor.get("cash")).toBe(100000);
+    expect(ledgerBalances(undone).walletMinor.get("bank")).toBe(55975);
+    expect(debtOutstandingMinor(undone,"r")).toBe(4025);
+    expect(debtTotals(undone).receivableMinor).toBe(4025);
+    expect(()=>appendDebtSettlement(undone,{...payment("bad","r","bank",5975),reversesId:"s2"})).toThrow();
+    expect(undone.settlements).toHaveLength(3);
+    const repaid=appendDebtSettlement(undone,payment("s3","r","cash",4025));
+    expect(debtOutstandingMinor(repaid,"r")).toBe(0);
+    expect(ledgerBalances(repaid).totalMinor).toBe(160000);
+  });
+  test("v4 keeps category and transfer operations available without schema downgrade",()=>{
+    const old=appendDebtSettlement(appendDebt(start(),debt("r","owed_to_me",5000)),payment("s","r","cash",1000));
+    const transferred=appendTransfer(old,{id:"t",fromWalletId:"cash",toWalletId:"bank",amountMinor:100,note:"",date:"2026-12-03",createdAt:stamp});
+    const categorized=appendCategory(transferred,{id:"c",name:"Food",kind:"expense",createdAt:stamp});
+    const withEntry=appendEntry(categorized,{id:"e",walletId:"cash",kind:"expense",amountMinor:25,note:"",date:"2026-12-03",createdAt:stamp});
+    const assigned=assignEntryCategory(withEntry,"e","c");
+    const renamed=renameCategory(assigned,"c","Meals");
+    expect(renamed.schema).toBe("rasd-ledger-v4");
+    expect(renamed.entries[0].categoryId).toBe("c");
+    expect(()=>removeCategory(renamed,"c")).toThrow();
+    const detached=assignEntryCategory(renamed,"e",null);
+    const removed=removeCategory(detached,"c");
+    expect(removed.schema).toBe("rasd-ledger-v4");
+    expect(removed.settlements).toEqual(old.settlements);
+    expect(removed.transfers).toEqual(transferred.transfers);
+    expect(ledgerBalances(removed).totalMinor).toBe(150975);
+  });
   test("upgrades v1, v2 and v3 without losing transfers, categories, entries or balances",()=>{
     const v1=appendDebt(start(),debt("r","owed_to_me",5000));
     const v2=appendTransfer(v1,{id:"t",fromWalletId:"cash",toWalletId:"bank",amountMinor:100,note:"",date:"2026-12-03",createdAt:stamp});
