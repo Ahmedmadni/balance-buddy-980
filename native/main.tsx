@@ -343,7 +343,7 @@ function OfflineRasd() {
         entries: unlocked.ledger.entries.length,
         debts: unlocked.ledger.debts.length,
         ...(unlocked.ledger.schema !== "rasd-ledger-v1" ? {transfers: unlocked.ledger.transfers.length} : {}),
-        ...(["rasd-ledger-v3","rasd-ledger-v4"].includes(unlocked.ledger.schema) ? {categories: unlocked.ledger.categories.length} : {}),
+        ...((unlocked.ledger.schema === "rasd-ledger-v3" || unlocked.ledger.schema === "rasd-ledger-v4") ? {categories: unlocked.ledger.categories.length} : {}),
         ...(unlocked.ledger.schema === "rasd-ledger-v4" ? {settlements: unlocked.ledger.settlements.length} : {}),
       });
       setPassword("");
