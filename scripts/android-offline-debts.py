@@ -97,7 +97,20 @@ def reports_are_read_only(snapshot):
     p.tap(t.locate("عرض التقارير المالية",control=True))
     p.wait_text("التقارير المالية المحلية")
     t.choose("حالة الفترة","الفترة الجارية حتى اليوم")
-    p.wait_text("لا توجد حركات في الفترة المحددة.")
+    # CI XML showed the zero totals on screen but the empty-message
+    # and count below the viewport. Match each amount to its actual row.
+    for label in ("الإيرادات","المصروفات","صافي الحركات"):
+        t.locate(label)
+        def zero_on_row(ns):
+            heading=next((n for n in ns if p.visible(n) and n.get("text")==label),None)
+            if heading is None:
+                return None
+            _,top,_,bottom=t.bounds(heading)
+            return next((n for n in ns if p.visible(n) and n.get("text")=="0.00 ر.س"
+                         and t.bounds(n)[1]<bottom and t.bounds(n)[3]>top),None)
+        p.wait_for(zero_on_row,"zero report amount for "+label)
+    t.locate("عدد الحركات: 0")
+    t.locate("لا توجد حركات في الفترة المحددة.")
     p.scroll_find("تحصيلها وسدادها")
     assert p.envelope()==snapshot,"Debt settlements leaked into or rewrote income/expense report"
     e.open_vault("1,234.56")
