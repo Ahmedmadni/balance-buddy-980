@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, ledgerBalances, appendEntry, correctEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, assignEntryCategory, type LocalCategory, appendDebt, correctDebt, removeDebt, debtTotals, type LocalDebt,
+  emptyLedger, parseSAR, ledgerBalances, appendEntry, correctEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, assignEntryCategory, type LocalCategory, appendDebt, correctDebt, removeDebt, debtTotals, debtOutstandingMinor, appendDebtSettlement, reverseDebtSettlement, type LocalDebt,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -153,11 +153,22 @@ function OfflineRasd() {
   const [dueDate, setDueDate] = useState("");
   const [editingDebt, setEditingDebt] = useState<string | null>(null);
   const [deletingDebt, setDeletingDebt] = useState<string | null>(null);
+  const [settlingDebt, setSettlingDebt] = useState<string | null>(null);
+  const [settlementWallet, setSettlementWallet] = useState("");
+  const [settlementAmount, setSettlementAmount] = useState("");
+  const [settlementDate, setSettlementDate] = useState(today());
+  const [settlementNote, setSettlementNote] = useState("");
+  const [reversingSettlement, setReversingSettlement] = useState<string | null>(null);
   const debtForm = useRef<HTMLDivElement>(null);
   const clearDebtForm = useCallback(() => {
-    setEditingDebt(null); setDeletingDebt(null); setName(""); setAmount(""); setNote("");
-    setDirection("owed_to_me"); setDueDate("");
+    setEditingDebt(null); setDeletingDebt(null); setSettlingDebt(null); setReversingSettlement(null);
+    setSettlementWallet(""); setSettlementAmount(""); setSettlementDate(today()); setSettlementNote("");
+    setName(""); setAmount(""); setNote(""); setDirection("owed_to_me"); setDueDate("");
   }, []);
+
+  useEffect(() => {
+    if (settlingDebt!==null||reversingSettlement!==null) debtForm.current?.scrollIntoView({block:"start"});
+  }, [settlingDebt,reversingSettlement]);
 
   const lock = useCallback(() => {
     lockEpoch.current++;
@@ -657,15 +668,53 @@ function OfflineRasd() {
     });
   }
   function beginDebtEdit(debt: LocalDebt) {
-    if (busyRef.current || deletingDebt !== null) return;
+    if (busyRef.current || deletingDebt !== null || settlingDebt !== null || reversingSettlement !== null) return;
     setEditingDebt(debt.id); setName(debt.person); setDirection(debt.direction);
-    setAmount((debt.amountMinor / 100).toFixed(2)); setNote(debt.note); setDueDate(debt.dueDate ?? "");
+    setAmount(formatReportMinor(debt.amountMinor).replace(/,/g,"").replace(" ر.س","")); setNote(debt.note); setDueDate(debt.dueDate ?? "");
     debtForm.current?.scrollIntoView({block:"start"});
+  }
+  function beginDebtSettlement(debt: LocalDebt) {
+    if (busyRef.current || editingDebt !== null || deletingDebt !== null || reversingSettlement !== null) return;
+    const current = opened.current?.ledger;
+    if (!current || current.wallets.length === 0) { setError("أضف محفظة قبل تسجيل السداد."); return; }
+    const outstanding = debtOutstandingMinor(current,debt.id);
+    if (outstanding <= 0) { setError("هذا الدين مسدد بالكامل."); return; }
+    clearDebtForm();
+    setSettlingDebt(debt.id); setSettlementWallet(current.wallets[0].id);
+    setSettlementAmount(formatReportMinor(outstanding).replace(/,/g,"").replace(" ر.س","")); setSettlementDate(today());
+    debtForm.current?.scrollIntoView({block:"start"});
+  }
+  function saveDebtSettlement(id: string) {
+    void action(async () => {
+      const current = opened.current?.ledger;
+      if (!current || settlingDebt !== id) throw new Error("انتهت جلسة تسجيل السداد.");
+      const debt = current.debts.find(d=>d.id===id);
+      if (!debt) throw new Error("الدين المطلوب غير موجود.");
+      if (!current.wallets.some(w=>w.id===settlementWallet)) throw new Error("اختر محفظة صحيحة.");
+      const amountMinor = parseSAR(settlementAmount);
+      if (amountMinor > debtOutstandingMinor(current,id)) throw new Error("قيمة السداد تتجاوز المتبقي من الدين.");
+      const next = appendDebtSettlement(current,{id:crypto.randomUUID(),debtId:id,walletId:settlementWallet,
+        amountMinor,date:settlementDate,note:settlementNote.trim(),createdAt:stamp()});
+      await commit(next); clearDebtForm();
+    });
+  }
+  function confirmSettlementReversal(debtId: string, settlementId: string) {
+    void action(async () => {
+      const current = opened.current?.ledger;
+      if (!current || current.schema !== "rasd-ledger-v4" || reversingSettlement !== settlementId)
+        throw new Error("انتهت جلسة عكس التسوية.");
+      if (!settlementNote.trim()) throw new Error("اكتب سبب عكس التسوية لحفظه في السجل.");
+      const payment = current.settlements.find(p=>p.id===settlementId && p.debtId===debtId && !p.reversesId);
+      if (!payment) throw new Error("التسوية غير موجودة أو سبق عكسها.");
+      const next = reverseDebtSettlement(current,settlementId,{id:crypto.randomUUID(),date:today(),
+        note:settlementNote.trim(),createdAt:stamp()});
+      await commit(next); clearDebtForm();
+    });
   }
   function addDebt() {
     void action(async () => {
       const current = opened.current?.ledger;
-      if (!current || deletingDebt !== null) throw new Error("افتح الخزنة وألغِ طلب الحذف أولًا.");
+      if (!current || deletingDebt !== null || settlingDebt !== null || reversingSettlement !== null) throw new Error("افتح الخزنة وألغِ الإجراء الجاري أولًا.");
       const data = {person:name.trim(),direction,amountMinor:parseSAR(amount),note:note.trim(),dueDate:dueDate || null};
       const next = editingDebt
         ? correctDebt(current,editingDebt,data)
@@ -829,6 +878,8 @@ function OfflineRasd() {
   try { debtSummary = debtTotals(ledger); } catch { /* Preserve access to legacy records with oversized totals. */ }
   const owed = debtSummary === null ? "يتجاوز حدود الدقة" : fmt(debtSummary.receivableMinor);
   const payable = debtSummary === null ? "يتجاوز حدود الدقة" : fmt(debtSummary.payableMinor);
+  const reversingPayment = ledger.schema==="rasd-ledger-v4"&&reversingSettlement!==null ? ledger.settlements.find(p=>p.id===reversingSettlement&&!p.reversesId) : undefined;
+  const activeDebt = ledger.debts.find(d=>d.id===(settlingDebt??reversingPayment?.debtId));
   const loginSection = stage === "setup" || stage === "locked" || stage === "show-recovery";
 
   return <div className="app" dir="rtl">
@@ -921,10 +972,10 @@ function OfflineRasd() {
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
-          <button className="secondary full" disabled={busy} onClick={()=>setTab("reports")}>عرض التقارير المالية</button>
+          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
-        {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>setTab("home")}/>}
+        {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();setTab("home")}}/>}
         {tab === "wallets" && <section className="panel"><h2><Wallet size={22}/> المحافظ</h2>
           <Field label="اسم المحفظة"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
           <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
@@ -995,28 +1046,56 @@ function OfflineRasd() {
             </div>)}
           </details>
         </section>}
-        {tab === "debts" && <section className="panel"><h2><HandCoins size={22}/> الديون</h2>
-          <p className="muted">إقرار الدين لا يغيّر رصيد المحفظة أو الإيرادات والمصروفات. السداد الفعلي غير متاح في هذه الدفعة.</p>
-          <div className="stats"><div><small>مستحق لك</small><b>{owed}</b></div><div><small>مستحق عليك</small><b>{payable}</b></div></div>
+        {tab === "debts" && <section className="panel"><h2><HandCoins size={22}/> الديون والتسويات</h2>
+          <p className="muted">إقرار الدين لا يغيّر النقد. التحصيل أو السداد يغيّر المحفظة مرة واحدة ولا يُسجل دخلًا أو مصروفًا. عكس التسوية بالكامل يُضاف كسجل مستقل ولا يمحو الحركة الأصلية؛ لتصحيح مبلغ مختلف اعكس السجل كاملًا ثم سجّل المبلغ الصحيح.</p>
+          <div className="stats"><div><small>متبقي مستحق لك</small><b>{owed}</b></div><div><small>متبقي مستحق عليك</small><b>{payable}</b></div></div>
           {debtSummary === null && <p role="alert">إجماليات الديون خارج حدود الدقة. راجع السجلات قبل اعتماد الأرقام.</p>}
           <div ref={debtForm} style={{scrollMarginTop:100}}>
-            {editingDebt !== null && <p role="status">تعديل إقرار دين قائم.</p>}
-            <Field label="اسم الطرف"><input disabled={busy||deletingDebt!==null} value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
-            <Field label="النوع"><select disabled={busy||deletingDebt!==null} value={direction} onChange={e=>setDirection(e.target.value as "owed_to_me"|"i_owe")}><option value="owed_to_me">مستحق لي</option><option value="i_owe">مستحق عليّ</option></select></Field>
-            <Field label="المبلغ بالريال"><input disabled={busy||deletingDebt!==null} value={amount} inputMode="decimal" onChange={e=>setAmount(e.target.value)}/></Field>
-            <Field label="الاستحقاق (اختياري)"><input disabled={busy||deletingDebt!==null} type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></Field>
-            <Field label="ملاحظات"><input disabled={busy||deletingDebt!==null} value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
-            <button className="primary full" disabled={busy||deletingDebt!==null||!name.trim()||!amount.trim()} onClick={addDebt}><Save size={18}/> {editingDebt?"حفظ تعديل الدين":"حفظ الدين"}</button>
-            <button className="secondary full" disabled={busy||deletingDebt!==null} onClick={clearDebtForm}>{editingDebt?"إلغاء التعديل":"مسح نموذج الدين"}</button>
+            <p role="status">{reversingSettlement!==null ? "عكس التسوية المحددة بالكامل مع حفظ السبب والسجل الأصلي." : settlingDebt!==null ? "تسجيل سداد للدين المحدد. لن يُسجل كدخل أو مصروف." : editingDebt!==null ? "تعديل إقرار دين قائم." : "إقرار دين جديد."}</p>
+            {/* Reuse mounted controls in all debt modes: Android WebView can omit
+                newly inserted conditional controls from its accessibility tree. */}
+            <Field label="اسم الطرف"><input disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null} value={activeDebt?.person??name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
+            <Field label={settlingDebt!==null?(activeDebt?.direction==="owed_to_me"?"المحفظة المستلمة":"المحفظة التي سيتم السداد منها"):"النوع"}>
+              <select disabled={busy||deletingDebt!==null||reversingSettlement!==null||(settlingDebt===null&&editingDebt!==null&&ledger.schema==="rasd-ledger-v4"&&ledger.settlements.some(p=>p.debtId===editingDebt))}
+                value={settlingDebt!==null?settlementWallet:direction} onChange={e=>settlingDebt!==null?setSettlementWallet(e.target.value):setDirection(e.target.value as "owed_to_me"|"i_owe")}>
+                {settlingDebt!==null?ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>):<><option value="owed_to_me">مستحق لي</option><option value="i_owe">مستحق عليّ</option></>}
+              </select>
+            </Field>
+            <Field label={settlingDebt!==null?"مبلغ السداد بالريال":"المبلغ الأصلي بالريال"}><input disabled={busy||deletingDebt!==null||reversingSettlement!==null} value={settlingDebt!==null?settlementAmount:reversingPayment?formatReportMinor(reversingPayment.amountMinor).replace(/,/g,"").replace(" ر.س",""):amount} inputMode="decimal" onChange={e=>settlingDebt!==null?setSettlementAmount(e.target.value):setAmount(e.target.value)}/></Field>
+            <Field label={settlingDebt!==null?"تاريخ السداد":"الاستحقاق (اختياري)"}><input disabled={busy||deletingDebt!==null||reversingSettlement!==null} type="date" value={settlingDebt!==null?settlementDate:dueDate} onChange={e=>settlingDebt!==null?setSettlementDate(e.target.value):setDueDate(e.target.value)}/></Field>
+            <Field label={reversingSettlement!==null?"سبب عكس التسوية":settlingDebt!==null?"ملاحظة التسوية":"ملاحظات"}><input disabled={busy||deletingDebt!==null} value={settlingDebt!==null||reversingSettlement!==null?settlementNote:note} maxLength={400} onChange={e=>settlingDebt!==null||reversingSettlement!==null?setSettlementNote(e.target.value):setNote(e.target.value)}/></Field>
+            <button className={reversingSettlement!==null?"danger full":"primary full"} disabled={busy||deletingDebt!==null||(reversingSettlement!==null?!reversingPayment||!settlementNote.trim():settlingDebt!==null?!settlementWallet||!settlementAmount.trim():!name.trim()||!amount.trim())}
+              onClick={()=>{if(reversingSettlement!==null){if(reversingPayment)confirmSettlementReversal(reversingPayment.debtId,reversingPayment.id);}else if(settlingDebt!==null)saveDebtSettlement(settlingDebt);else addDebt();}}><Save size={18}/> {reversingSettlement!==null?"تأكيد عكس التسوية وإضافة سجل":settlingDebt!==null?"تسجيل السداد محليًا":editingDebt?"حفظ تعديل الدين":"حفظ الدين"}</button>
+            <button className="secondary full" disabled={busy||deletingDebt!==null} onClick={clearDebtForm}>{reversingSettlement!==null?"إلغاء العكس":settlingDebt!==null?"إلغاء السداد":editingDebt?"إلغاء التعديل":"مسح النموذج"}</button>
           </div>
-          {ledger.debts.slice().reverse().map(d=><div key={d.id}>
-            <div className="item"><span>{d.person}<small>{d.direction==="owed_to_me"?"مستحق لي":"مستحق عليّ"}{d.dueDate?" • "+d.dueDate:""}{d.note?" • "+d.note:""}</small></span><b>{fmt(d.amountMinor)}</b></div>
-            <button className={deletingDebt===d.id?"danger":"secondary"} disabled={busy||(deletingDebt!==null&&deletingDebt!==d.id)||(editingDebt!==null&&editingDebt!==d.id)}
-              onClick={()=>deletingDebt===d.id?confirmDebtDelete(d.id):editingDebt===d.id?clearDebtForm():beginDebtEdit(d)}>{deletingDebt===d.id?"تأكيد حذف الدين":editingDebt===d.id?"إلغاء تعديل الدين":"تعديل الدين"}</button>{" "}
-            <button className="secondary" disabled={busy||editingDebt!==null||(deletingDebt!==null&&deletingDebt!==d.id)}
-              onClick={()=>setDeletingDebt(deletingDebt===d.id?null:d.id)}>{deletingDebt===d.id?"إلغاء حذف الدين":"حذف الدين"}</button>
-            {deletingDebt===d.id && <p>حذف إقرار الدين نهائيًا؟ هذا ليس سدادًا ولا يغير رصيد المحافظ.</p>}
-          </div>)}
+          {ledger.debts.slice().reverse().map(d=>{
+            const history = ledger.schema==="rasd-ledger-v4" ? ledger.settlements.filter(p=>p.debtId===d.id) : [];
+            const reversedIds = new Set(history.filter(p=>p.reversesId).map(p=>p.reversesId!));
+            const outstanding = debtOutstandingMinor(ledger,d.id);
+            return <div key={d.id}>
+              <div className="item"><span>{d.person}<small>{d.direction==="owed_to_me"?"مستحق لي":"مستحق عليّ"} • الأصل {fmt(d.amountMinor)}{d.dueDate?" • "+d.dueDate:""}{d.note?" • "+d.note:""}</small><small>المتبقي {fmt(outstanding)}</small></span><b>{fmt(outstanding)}</b></div>
+              <button className="secondary" disabled={busy||editingDebt!==null||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||outstanding===0||ledger.wallets.length===0}
+                onClick={()=>beginDebtSettlement(d)}>{outstanding===0?"مسدد بالكامل":d.direction==="owed_to_me"?"تسجيل تحصيل":"تسجيل سداد"}</button>{" "}
+              <button className={editingDebt===d.id?"primary":"secondary"} disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(editingDebt!==null&&editingDebt!==d.id)}
+                onClick={()=>editingDebt===d.id?clearDebtForm():beginDebtEdit(d)}>{editingDebt===d.id?"إلغاء التعديل":"تعديل الدين"}</button>{" "}
+              <button className="secondary" disabled={busy||history.length>0||editingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(deletingDebt!==null&&deletingDebt!==d.id)}
+                onClick={()=>setDeletingDebt(deletingDebt===d.id?null:d.id)}>{deletingDebt===d.id?"إلغاء الحذف":"حذف الدين"}</button>
+              {history.length>0 && <small>يوجد سجل تسويات؛ لا يمكن حذف الدين أو تغيير اتجاهه حفاظًا على الأثر المالي.</small>}
+              {deletingDebt===d.id && <div><p>حذف إقرار الدين نهائيًا؟ لا توجد تسويات مرتبطة به.</p><button className="danger" disabled={busy} onClick={()=>confirmDebtDelete(d.id)}>تأكيد حذف الدين</button></div>}
+              {history.length>0 && <div>
+                <h4>سجل التسويات</h4>
+                {history.map(p=>{
+                  const walletName=ledger.wallets.find(w=>w.id===p.walletId)?.name??"محفظة غير معروفة";
+                  const alreadyReversed=!p.reversesId&&reversedIds.has(p.id);
+                  return <div className="item" key={p.id}>
+                    <span>{p.reversesId?"عكس تسوية":"تسوية"} • {fmt(p.amountMinor)}<small>{walletName} • {p.date}{p.note?" • "+p.note:""}{alreadyReversed?" • تم عكسها":""}</small></span>
+                    {!p.reversesId&&!alreadyReversed && <button className={reversingSettlement===p.id?"danger":"secondary"} disabled={busy||settlingDebt!==null||editingDebt!==null||deletingDebt!==null||(reversingSettlement!==null&&reversingSettlement!==p.id)}
+                      onClick={()=>{setReversingSettlement(reversingSettlement===p.id?null:p.id);setSettlementNote("");}}>{reversingSettlement===p.id?"إلغاء العكس":`عكس التسوية بالكامل ${fmt(p.amountMinor)}`}</button>}
+                  </div>;
+                })}
+              </div>}
+            </div>;
+          })}
         </section>}
         {tab === "backup" && <section className="panel"><h2><FileDown size={22}/> النسخ الاحتياطي والاستعادة</h2>
           {supportsAppLockPlatform() && <section className="app-lock-controls">
