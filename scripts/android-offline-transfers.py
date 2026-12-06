@@ -62,14 +62,18 @@ def assert_wallet_balance(wallet, expected):
     locate("إضافة محفظة", control=True)
 
     def row_matches(ns):
-        start = next((i for i,n in enumerate(ns) if n.get("text")=="إضافة محفظة"), None)
-        if start is None:
+        # Anchor to the actual accessibility parent of the add-wallet
+        # button. The next panel may be entirely omitted from the dump
+        # when there is only one wallet (observed after v4 reinstall).
+        panel = next((n for n in ns if p.visible(n) and
+                      any(c.get("text")=="إضافة محفظة" and
+                          c.get("class")=="android.widget.Button" for c in n)), None)
+        if panel is None:
             return None
-        end = next((i for i in range(start+1,len(ns))
-                    if ns[i].get("text")=="تحويل بين المحافظ"), None)
-        if end is None:
-            return None
-        rows = ns[start+1:end]
+        children = list(panel)
+        start = next(i for i,c in enumerate(children)
+                     if c.get("text")=="إضافة محفظة" and c.get("class")=="android.widget.Button")
+        rows = [n for child in children[start+1:] for n in child.iter("node")]
         for i,name in enumerate(rows[:-1]):
             value = rows[i+1]
             if name.get("text")!=wallet or value.get("text")!=expected:
