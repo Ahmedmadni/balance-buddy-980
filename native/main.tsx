@@ -354,8 +354,9 @@ function OfflineRasd() {
         entries: unlocked.ledger.entries.length,
         debts: unlocked.ledger.debts.length,
         ...(unlocked.ledger.schema !== "rasd-ledger-v1" ? {transfers: unlocked.ledger.transfers.length} : {}),
-        ...((unlocked.ledger.schema === "rasd-ledger-v3" || unlocked.ledger.schema === "rasd-ledger-v4") ? {categories: unlocked.ledger.categories.length} : {}),
-        ...(unlocked.ledger.schema === "rasd-ledger-v4" ? {settlements: unlocked.ledger.settlements.length} : {}),
+        ...((unlocked.ledger.categories !== undefined) ? {categories: unlocked.ledger.categories.length} : {}),
+        ...(unlocked.ledger.settlements !== undefined ? {settlements: unlocked.ledger.settlements.length} : {}),
+        ...(unlocked.ledger.installmentPlans !== undefined ? {installmentPlans: unlocked.ledger.installmentPlans.length} : {}),
       });
       setPassword("");
       setRecoveryInput("");
@@ -699,7 +700,7 @@ function OfflineRasd() {
   function confirmSettlementReversal(debtId: string, settlementId: string) {
     void action(async () => {
       const current = opened.current?.ledger;
-      if (!current || current.schema !== "rasd-ledger-v4" || reversingSettlement !== settlementId)
+      if (!current || current.settlements === undefined || reversingSettlement !== settlementId)
         throw new Error("انتهت جلسة عكس التسوية.");
       if (!settlementNote.trim()) throw new Error("اكتب سبب عكس التسوية لحفظه في السجل.");
       const payment = current.settlements.find(p=>p.id===settlementId && p.debtId===debtId && !p.reversesId);
@@ -864,7 +865,7 @@ function OfflineRasd() {
     <Field label={importMethod==="password"?"كلمة مرور النسخة":"رمز استرداد النسخة"}><input disabled={busy} type="password" value={importPassword} onChange={e=>{importRevision.current++;setImportPassword(e.target.value);setImportPreview(null);setImportConfirm("");}}/></Field>
     <button className="secondary full" disabled={busy||!importPassword} onClick={previewBackup}>فحص ومعاينة النسخة</button>
     {!!importPreview && <>
-      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
+      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}{importPreview.summary.installmentPlans !== undefined ? `، ${importPreview.summary.installmentPlans} خطط أقساط` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
       {!!file && <Field label="كلمة المرور الرئيسية للخزنة الحالية"><input disabled={busy} type="password" autoComplete="current-password" value={importMaster} onChange={e=>setImportMaster(e.target.value)}/></Field>}
       <Field label="للتأكيد، اكتب «استبدال» أو RESTORE"><input disabled={busy} value={importConfirm} onChange={e=>setImportConfirm(e.target.value)} /></Field>
       <button className="danger full" disabled={busy||!isRestoreConfirmation(importConfirm)||!!file&&!importMaster} onClick={restoreBackup}><FileUp size={18}/> استعادة النسخة المشفرة</button>
@@ -876,7 +877,7 @@ function OfflineRasd() {
   try { debtSummary = debtTotals(ledger); } catch { /* Preserve access to legacy records with oversized totals. */ }
   const owed = debtSummary === null ? "يتجاوز حدود الدقة" : fmt(debtSummary.receivableMinor);
   const payable = debtSummary === null ? "يتجاوز حدود الدقة" : fmt(debtSummary.payableMinor);
-  const reversingPayment = ledger.schema==="rasd-ledger-v4"&&reversingSettlement!==null ? ledger.settlements.find(p=>p.id===reversingSettlement&&!p.reversesId) : undefined;
+  const reversingPayment = ledger.settlements!==undefined&&reversingSettlement!==null ? ledger.settlements.find(p=>p.id===reversingSettlement&&!p.reversesId) : undefined;
   const activeDebt = ledger.debts.find(d=>d.id===(settlingDebt??reversingPayment?.debtId));
   const loginSection = stage === "setup" || stage === "locked" || stage === "show-recovery";
 
@@ -1054,7 +1055,7 @@ function OfflineRasd() {
                 newly inserted conditional controls from its accessibility tree. */}
             <Field label="اسم الطرف"><input disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null} value={activeDebt?.person??name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
             <Field label={settlingDebt!==null?(activeDebt?.direction==="owed_to_me"?"المحفظة المستلمة":"المحفظة التي سيتم السداد منها"):"النوع"}>
-              <select disabled={busy||deletingDebt!==null||reversingSettlement!==null||(settlingDebt===null&&editingDebt!==null&&ledger.schema==="rasd-ledger-v4"&&ledger.settlements.some(p=>p.debtId===editingDebt))}
+              <select disabled={busy||deletingDebt!==null||reversingSettlement!==null||(settlingDebt===null&&editingDebt!==null&&ledger.settlements!==undefined&&ledger.settlements.some(p=>p.debtId===editingDebt))}
                 value={settlingDebt!==null?settlementWallet:direction} onChange={e=>settlingDebt!==null?setSettlementWallet(e.target.value):setDirection(e.target.value as "owed_to_me"|"i_owe")}>
                 {settlingDebt!==null?ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>):<><option value="owed_to_me">مستحق لي</option><option value="i_owe">مستحق عليّ</option></>}
               </select>
@@ -1067,7 +1068,7 @@ function OfflineRasd() {
             <button className="secondary full" disabled={busy||deletingDebt!==null} onClick={clearDebtForm}>{reversingSettlement!==null?"إلغاء العكس":settlingDebt!==null?"إلغاء السداد":editingDebt?"إلغاء التعديل":"مسح النموذج"}</button>
           </div>
           {ledger.debts.slice().reverse().map(d=>{
-            const history = ledger.schema==="rasd-ledger-v4" ? ledger.settlements.filter(p=>p.debtId===d.id) : [];
+            const history = ledger.settlements!==undefined ? ledger.settlements.filter(p=>p.debtId===d.id) : [];
             const reversedIds = new Set(history.filter(p=>p.reversesId).map(p=>p.reversesId!));
             const outstanding = debtOutstandingMinor(ledger,d.id);
             return <div key={d.id}>
