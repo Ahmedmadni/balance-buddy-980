@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createVault, sealVault, unlockWithPassword } from "./crypto";
+import { appendCategory, appendDebt, appendDebtSettlement, appendEntry, appendTransfer, assignEntryCategory } from "./ledger";
 import { previewEncryptedBackup, restoreVerifiedBackup, type RestoreRequest } from "./backup-restore";
 import { commitVaultFiles, type VaultFiles, type VaultFileName } from "./vault-transaction";
 
@@ -85,3 +86,30 @@ describe("Authenticated backup restore",()=>{
     opened.keyBytes.fill(0);
   },120000);
 });
+
+test("v3 encrypted preview and restore retain category references and transfer counts",async()=>{
+  const f=await fixture();
+  const backup=await unlockWithPassword(f.target,backupPassword);
+  const stamp="2026-12-02T00:00:00Z";
+  const ledger=assignEntryCategory(appendCategory(appendEntry(appendTransfer({...backup.ledger,wallets:[...backup.ledger.wallets,{id:"b",name:"B",openingMinor:100,createdAt:stamp}]},{id:"t",fromWalletId:"test",toWalletId:"b",amountMinor:50,note:"",date:"2026-12-02",createdAt:stamp}),{id:"e",walletId:"test",kind:"expense",amountMinor:25,note:"",date:"2026-12-02",createdAt:stamp}),{id:"c",name:"Food",kind:"expense",createdAt:stamp}),"e","c");
+  const target=await sealVault(f.target,backup.keyBytes,ledger);
+  backup.keyBytes.fill(0);
+  const preview=await previewEncryptedBackup(target,f.request.credential);
+  expect(preview.summary).toEqual({wallets:2,entries:1,debts:0,balanceMinor:123531,currency:"SAR",transfers:1,categories:1});
+  const restored=await restoreVerifiedBackup(f.io,f.safety,{...f.request,backup:target,preview});
+  try {expect(restored.ledger).toEqual(ledger);} finally {restored.keyBytes.fill(0);}
+},120000);
+
+test("v4 encrypted preview and restore preserve settlement history and report it",async()=>{
+  const f=await fixture();
+  const backup=await unlockWithPassword(f.target,backupPassword);
+  const stamp="2026-12-03T05:00:00Z";
+  const debt=appendDebt(backup.ledger,{id:"d",person:"Synthetic",direction:"owed_to_me",amountMinor:10000,note:"",dueDate:null,createdAt:stamp});
+  const ledger=appendDebtSettlement(debt,{id:"s",debtId:"d",walletId:"test",amountMinor:2500,date:"2026-12-03",note:"Synthetic payment",createdAt:stamp});
+  const target=await sealVault(f.target,backup.keyBytes,ledger);
+  backup.keyBytes.fill(0);
+  const preview=await previewEncryptedBackup(target,f.request.credential);
+  expect(preview.summary).toEqual({wallets:1,entries:0,debts:1,balanceMinor:125956,currency:"SAR",transfers:0,categories:0,settlements:1});
+  const restored=await restoreVerifiedBackup(f.io,f.safety,{...f.request,backup:target,preview});
+  try {expect(restored.ledger).toEqual(ledger);} finally {restored.keyBytes.fill(0);}
+},120000);

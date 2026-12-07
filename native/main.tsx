@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, walletBalanceMinor, type LocalLedger, type LocalWallet,
+  emptyLedger, parseSAR, ledgerBalances, appendEntry, correctEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, assignEntryCategory, type LocalCategory, appendDebt, correctDebt, removeDebt, debtTotals, debtOutstandingMinor, appendDebtSettlement, reverseDebtSettlement, type LocalDebt,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -21,6 +21,11 @@ import {
   type DeviceUnlockProbe,
 } from "../src/lib/offline/device-unlock";
 import { AppPatternGrid } from "./AppPatternGrid";
+import { LocalReports } from "./LocalReports";
+import { localCivilDate, formatReportMinor } from "../src/lib/offline/report-periods";
+import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
+import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
+import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, saveCommittedBackupToFolder, getPeriodicConsent, configurePeriodicConsent, type BackupFolderStatus, type PeriodicConsent } from "../src/lib/offline/document-export";
 import {
   enrollAppLock, removeAppLock, unlockAppLock, probeAppLock, invalidateAppLocks,
   supportsAppLockPlatform, validAppCredential, type AppLockMethod, type AppLockProbe,
@@ -29,10 +34,10 @@ import logoSrc from "../assets/logo.svg";
 import "./styles.css";
 
 type Stage = "loading" | "setup" | "locked" | "open" | "show-recovery" | "recover-vault" | "failed";
-type Tab = "home" | "wallets" | "entries" | "debts" | "backup";
-const today = () => new Date().toISOString().slice(0,10);
+type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports";
+const today = () => localCivilDate(new Date());
 const stamp = () => new Date().toISOString();
-const fmt = (halalas: number) => (halalas / 100).toLocaleString("en-US", {
+const fmt = (halalas: number) => Number.isSafeInteger(halalas) ? formatReportMinor(halalas) : (halalas / 100).toLocaleString("en-US", {
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 }) + " ر.س";
 const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر تنفيذ العملية على الجهاز.";
@@ -45,6 +50,7 @@ function OfflineRasd() {
     supported: false, enabled: false, matchesVault: false,
   });
   const opened = useRef<OpenedVault | null>(null);
+  const pendingCreation = useRef<Awaited<ReturnType<typeof createVault>> | null>(null);
   const fileRef = useRef<RasdVaultFile | null>(null);
   const busyRef = useRef(false);
   const lockEpoch = useRef(0);
@@ -86,8 +92,9 @@ function OfflineRasd() {
   const [recoveryConfirmed, setRecoveryConfirmed] = useState(false);
   const [recoveryCandidates, setRecoveryCandidates] = useState<VaultCandidate[]>([]);
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
+  const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number } | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
   const [importing, setImporting] = useState<RasdVaultFile | null>(null);
   const [importPassword, setImportPassword] = useState("");
@@ -96,6 +103,9 @@ function OfflineRasd() {
   const [importMaster, setImportMaster] = useState("");
   const [importPreview, setImportPreview] = useState<BackupPreview|null>(null);
   const importRevision = useRef(0);
+  const [folderStatus, setFolderStatus] = useState<BackupFolderStatus | "unknown">("unknown");
+  const [periodicConsent, setPeriodicConsent] = useState<PeriodicConsent | null>(null);
+  const [periodicInterval, setPeriodicInterval] = useState<"daily" | "weekly">("weekly");
   const [safetyPresent, setSafetyPresent] = useState(false);
   const [safetyMaster, setSafetyMaster] = useState("");
   const [safetyConfirmation, setSafetyConfirmation] = useState("");
@@ -110,30 +120,92 @@ function OfflineRasd() {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [wallet, setWallet] = useState("");
+  const [transferFrom, setTransferFrom] = useState("");
+  const [transferTo, setTransferTo] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferNote, setTransferNote] = useState("");
+  const [transferDate, setTransferDate] = useState(today);
+  const [editingTransfer, setEditingTransfer] = useState<string | null>(null);
+  const [deletingTransfer, setDeletingTransfer] = useState<string | null>(null);
+  const transferDetails = useRef<HTMLDetailsElement>(null);
+  const clearTransferForm = useCallback(() => {
+    setTransferFrom(""); setTransferTo(""); setTransferAmount(""); setTransferNote(""); setTransferDate(today());
+    setEditingTransfer(null); setDeletingTransfer(null);
+  }, []);
   const [kind, setKind] = useState<"income" | "expense">("expense");
+  const [entryCategory, setEntryCategory] = useState("");
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryKind, setCategoryKind] = useState<LocalCategory["kind"]>("expense");
+  const [editingCategory, setEditingCategory] = useState<string | null>(null);
+  const [deletingCategory, setDeletingCategory] = useState<string | null>(null);
+  const clearCategoryForm = useCallback(() => {
+    setCategoryName(""); setCategoryKind("expense"); setEditingCategory(null); setDeletingCategory(null);
+  }, []);
   const [direction, setDirection] = useState<"owed_to_me" | "i_owe">("owed_to_me");
   const [date, setDate] = useState(today());
+  const [editingEntry, setEditingEntry] = useState<string | null>(null);
+  const [deletingEntry, setDeletingEntry] = useState<string | null>(null);
+  const entryForm = useRef<HTMLDivElement>(null);
+  const clearEntryForm = useCallback(() => {
+    setEditingEntry(null); setDeletingEntry(null); setWallet(""); setEntryCategory("");
+    setKind("expense"); setAmount(""); setNote(""); setDate(today());
+  }, []);
   const [dueDate, setDueDate] = useState("");
+  const [editingDebt, setEditingDebt] = useState<string | null>(null);
+  const [deletingDebt, setDeletingDebt] = useState<string | null>(null);
+  const [settlingDebt, setSettlingDebt] = useState<string | null>(null);
+  const [settlementWallet, setSettlementWallet] = useState("");
+  const [settlementAmount, setSettlementAmount] = useState("");
+  const [settlementDate, setSettlementDate] = useState(today());
+  const [settlementNote, setSettlementNote] = useState("");
+  const [reversingSettlement, setReversingSettlement] = useState<string | null>(null);
+  const debtForm = useRef<HTMLDivElement>(null);
+  const clearDebtForm = useCallback(() => {
+    setEditingDebt(null); setDeletingDebt(null); setSettlingDebt(null); setReversingSettlement(null);
+    setSettlementWallet(""); setSettlementAmount(""); setSettlementDate(today()); setSettlementNote("");
+    setName(""); setAmount(""); setNote(""); setDirection("owed_to_me"); setDueDate("");
+  }, []);
+
+  useEffect(() => {
+    if (settlingDebt!==null||reversingSettlement!==null) debtForm.current?.scrollIntoView({block:"start"});
+  }, [settlingDebt,reversingSettlement]);
 
   const lock = useCallback(() => {
     lockEpoch.current++;
+    recoveryRevision.current++;
     clearAppLockForm();
     clearImport();
     setVerify(""); setRecoveryInput(""); setImportPassword(""); setImportConfirm(""); setCurrentMaster(""); setDeviceMaster("");
-    setName(""); setAmount(""); setNote("");
+    setName(""); setAmount(""); setNote(""); setWallet("");
+    clearTransferForm();
+    clearEntryForm(); clearCategoryForm(); clearDebtForm();
+    setKind("expense"); setDirection("owed_to_me"); setDate(today()); setDueDate("");
+    setInfo(""); setError("");
+    setPeriodicConsent(null);
     opened.current?.keyBytes.fill(0);
     opened.current = null;
     verifiedCandidate.current?.value.keyBytes.fill(0);
     verifiedCandidate.current = null;
     setVerifiedSummary(null);
+    pendingCreation.current?.keyBytes.fill(0);
+    pendingCreation.current = null;
+    setRecoveryCode(""); setRecoveryConfirmed(false); setRecoveryDecision("");
     setLedger(emptyLedger());
     setPassword("");
-    setStage(old => old === "open" ? "locked" : old);
-  }, [clearAppLockForm, clearImport]);
+    setStage(old => old === "open" ? "locked" : old === "show-recovery" ? "setup" : old);
+  }, [clearAppLockForm, clearImport, clearTransferForm, clearEntryForm, clearCategoryForm, clearDebtForm]);
 
   useEffect(() => {
     let active = true;
     if (stage === "open" && tab === "backup") {
+      setFolderStatus("unknown");
+      setPeriodicConsent(null);
+      if (supportsDocumentExport()) void getBackupFolderStatus()
+        .then(status => { if (active) setFolderStatus(status); })
+        .catch(() => { if (active) setFolderStatus("unknown"); });
+      if (supportsDocumentExport()) void getPeriodicConsent()
+        .then(state => { if (active) { setPeriodicConsent(state); setPeriodicInterval(state.interval); } })
+        .catch(() => { if (active) setPeriodicConsent(null); });
       void hasRestoreSafetyCopy().then(present=>{if(active)setSafetyPresent(present);})
         .catch(e=>{if(active)setError(errorText(e));});
     }
@@ -155,14 +227,56 @@ function OfflineRasd() {
       setError("هذه النسخة محلية ومخصصة لتطبيق Android المثبّت فقط.");
       return;
     }
-    void inspectDeviceVault().then(snapshot => {
+    let listener: { remove: () => Promise<void> } | undefined;
+    let backgroundTimeout: ReturnType<typeof setTimeout> | undefined;
+    let eventRevision = 0;
+    let lifecycleFailed = false;
+    const deadline = new BackgroundLockDeadline();
+    const now = () => ({ wall: Date.now(), monotonic: performance.now() });
+    const clearBackgroundTimeout = () => {
+      if (backgroundTimeout !== undefined) clearTimeout(backgroundTimeout);
+      backgroundTimeout = undefined;
+    };
+    const applyAppState = (isActive: boolean) => {
+      if (!active || lifecycleFailed) return;
+      clearBackgroundTimeout();
+      if (!isActive) {
+        const remaining = deadline.inactive(now());
+        if (remaining === 0) lock();
+        else backgroundTimeout = setTimeout(lock, remaining);
+      } else {
+        // Timers can suspend with WebView. Enforce elapsed time on resume.
+        if (deadline.resume(now())) lock();
+      }
+    };
+    // Do not expose vault entry points until lifecycle monitoring is installed.
+    // An event arriving during getState supersedes that initial snapshot.
+    void App.addListener("appStateChange", ({ isActive }) => {
+      eventRevision++;
+      applyAppState(isActive);
+    }).then(async l => {
+      if (!active) { await l.remove(); return; }
+      listener = l;
+      const revision = eventRevision;
+      const state = await App.getState();
       if (!active) return;
+      if (revision === eventRevision) applyAppState(state.isActive);
+      return inspectDeviceVault();
+    }).then(snapshot => {
+      if (!active || !snapshot) return;
       if (snapshot.kind === "empty") {
         setStage("setup");
       } else if (snapshot.kind === "ready") {
         fileRef.current = snapshot.file;
         setFile(snapshot.file);
         setStage("locked");
+        // Reconcile previously authorized Android jobs on launch, not only
+        // when the owner visits Backup. A stopped process cannot run jobs
+        // until reopened. No password or decrypted ledger is used here.
+        if (supportsDocumentExport()) void getPeriodicConsent().catch(() => {
+          // Registration failures must not prevent the owner opening the vault.
+          // The Backup screen reports actual registration and can retry.
+        });
       } else if (snapshot.kind === "recovery_required") {
         setRecoveryCandidates(snapshot.candidates);
         setRecoverySource(snapshot.candidates[0].source);
@@ -172,24 +286,19 @@ function OfflineRasd() {
         setError("كل ملفات الخزنة المحلية غير سليمة. لم تُمسح أي نسخة؛ استخدم نسخة احتياطية خارجية معتمدة.");
         setStage("failed");
       }
-    }).catch(e => { if (active) { setError(errorText(e)); setStage("failed"); }});
-    let listener: { remove: () => Promise<void> } | undefined;
-    let backgroundTimeout: ReturnType<typeof setTimeout> | undefined;
-    let inactiveAt: number | null = null;
-    void App.addListener("appStateChange", ({ isActive }) => {
-      if (!isActive) {
-        inactiveAt = Date.now();
-        backgroundTimeout = setTimeout(lock, 60000);
-      } else {
-        // Android suspends JavaScript timers in the background. Enforce the
-        // elapsed timeout *on resume* before sensitive data can be reused.
-        if (inactiveAt !== null && Date.now() - inactiveAt >= 60000) lock();
-        inactiveAt = null;
-        if (backgroundTimeout) clearTimeout(backgroundTimeout);
-        backgroundTimeout = undefined;
-      }
-    }).then(l => { if (active) listener = l; else void l.remove(); });
-    return () => { active = false; if (backgroundTimeout) clearTimeout(backgroundTimeout); void listener?.remove(); };
+    }).catch(e => {
+      if (!active) return;
+      lifecycleFailed = true;
+      clearBackgroundTimeout();
+      lock();
+      setError(errorText(e));
+      setStage("failed");
+    });
+    return () => {
+      active = false;
+      clearBackgroundTimeout();
+      void listener?.remove();
+    };
   }, [lock]);
 
   async function action(fn: () => Promise<void>) {
@@ -201,6 +310,8 @@ function OfflineRasd() {
   }
   function adopt(v: RasdVaultFile, value: OpenedVault) {
     clearAppLockForm();
+    clearTransferForm();
+    clearEntryForm(); clearCategoryForm(); clearDebtForm();
     opened.current?.keyBytes.fill(0);
     opened.current = value;
     fileRef.current = v;
@@ -213,6 +324,7 @@ function OfflineRasd() {
     setTab("home");
   }
   function setRecoveryChoice(source: VaultFileName) {
+    recoveryRevision.current++;
     verifiedCandidate.current?.value.keyBytes.fill(0);
     verifiedCandidate.current = null;
     setVerifiedSummary(null);
@@ -224,7 +336,7 @@ function OfflineRasd() {
 
   function checkRecoveryCandidate() {
     void action(async () => {
-      const epoch=lockEpoch.current;
+      const epoch=lockEpoch.current, revision=recoveryRevision.current;
       const picked = recoveryCandidates.find(c => c.source === recoverySource);
       if (!picked) throw new Error("اختر ملفًا موجودًا للاسترداد.");
       if (verifiedCandidate.current) verifiedCandidate.current.value.keyBytes.fill(0);
@@ -233,12 +345,17 @@ function OfflineRasd() {
       const unlocked = recoveryInput.trim().startsWith("RSD-")
         ? await unlockWithRecoveryCode(picked.file, recoveryInput.trim())
         : await unlockWithPassword(picked.file, password);
-      if (lockEpoch.current !== epoch) { unlocked.keyBytes.fill(0); throw new Error("انتهت جلسة فحص الاسترداد."); }
+      requireCurrentDecryption(unlocked,
+        () => lockEpoch.current === epoch && recoveryRevision.current === revision,
+        "انتهت جلسة فحص الاسترداد.");
       verifiedCandidate.current = { source: picked.source, file: picked.file, value: unlocked };
       setVerifiedSummary({
         wallets: unlocked.ledger.wallets.length,
         entries: unlocked.ledger.entries.length,
         debts: unlocked.ledger.debts.length,
+        ...(unlocked.ledger.schema !== "rasd-ledger-v1" ? {transfers: unlocked.ledger.transfers.length} : {}),
+        ...((unlocked.ledger.schema === "rasd-ledger-v3" || unlocked.ledger.schema === "rasd-ledger-v4") ? {categories: unlocked.ledger.categories.length} : {}),
+        ...(unlocked.ledger.schema === "rasd-ledger-v4" ? {settlements: unlocked.ledger.settlements.length} : {}),
       });
       setPassword("");
       setRecoveryInput("");
@@ -252,8 +369,8 @@ function OfflineRasd() {
       const verified = verifiedCandidate.current;
       if (!verified || recoveryDecision.trim() !== "اعتماد")
         throw new Error("افحص النسخة واكتب «اعتماد» لتأكيد استعادتها.");
-      const epoch=lockEpoch.current;
-      const authorized=()=>lockEpoch.current===epoch && verifiedCandidate.current===verified;
+      const epoch=lockEpoch.current, revision=recoveryRevision.current;
+      const authorized=()=>lockEpoch.current===epoch && recoveryRevision.current===revision && verifiedCandidate.current===verified;
       // Check identity and session before entering the serialized durable write.
       await revokeLocalShortcuts();
       await recoverDeviceVault(verified.source, verified.file, authorized);
@@ -272,7 +389,7 @@ function OfflineRasd() {
     });
   }
 
-  async function commit(next: LocalLedger) {
+  async function commit(next: LocalLedger, resetSharedForm = true) {
     const session=opened.current, snapshot=fileRef.current, epoch=lockEpoch.current;
     if (!session || !snapshot) throw new Error("افتح الخزنة أولًا.");
     const authorized=()=>lockEpoch.current===epoch && opened.current===session && fileRef.current===snapshot;
@@ -286,29 +403,46 @@ function OfflineRasd() {
     if (!mayAdopt) { lock(); setStage("locked"); return; }
     session.ledger = next;
     setLedger(next);
-    setName(""); setAmount(""); setNote("");
+    if (resetSharedForm) { setName(""); setAmount(""); setNote(""); }
     setInfo("تم الحفظ محليًا على الهاتف بعد تشفير البيانات.");
   }
   function create() {
     void action(async () => {
       if (password !== verify) throw new Error("كلمتا المرور غير متطابقتين.");
+      const epoch = lockEpoch.current;
       const created = await createVault(password);
-      await saveDeviceVault(created.file);
-      fileRef.current = created.file;
-      setFile(created.file);
-      opened.current = { keyBytes: created.keyBytes, ledger: created.ledger };
-      setLedger(created.ledger);
+      if (lockEpoch.current !== epoch || fileRef.current) {
+        created.keyBytes.fill(0);
+        throw new Error("انتهت جلسة إنشاء الخزنة.");
+      }
+      pendingCreation.current = created;
       setRecoveryCode(created.recoveryCode);
       setPassword(""); setVerify("");
       setRecoveryConfirmed(false);
       setStage("show-recovery");
     });
   }
+  function confirmCreation() {
+    void action(async () => {
+      const created = pendingCreation.current, epoch = lockEpoch.current;
+      if (!created || !recoveryConfirmed) throw new Error("احفظ رمز الاسترداد أولًا.");
+      const authorized = () => lockEpoch.current === epoch && pendingCreation.current === created && !fileRef.current;
+      await saveDeviceVault(created.file, authorized);
+      const mayAdopt = authorized();
+      pendingCreation.current = null;
+      setRecoveryCode(""); setRecoveryConfirmed(false);
+      if (!mayAdopt) {
+        created.keyBytes.fill(0);
+        fileRef.current = created.file; setFile(created.file);
+        lock(); setStage("locked"); return;
+      }
+      adopt(created.file, {keyBytes: created.keyBytes, ledger: created.ledger});
+    });
+  }
   function adoptIfCurrent(snapshot: RasdVaultFile, value: OpenedVault, epoch: number) {
-    if (lockEpoch.current !== epoch || fileRef.current !== snapshot) {
-      value.keyBytes.fill(0);
-      throw new Error("انتهت محاولة الفتح؛ أعد المحاولة.");
-    }
+    requireCurrentDecryption(value,
+      () => lockEpoch.current === epoch && fileRef.current === snapshot,
+      "انتهت محاولة الفتح؛ أعد المحاولة.");
     adopt(snapshot,value);
   }
   function unlock() {
@@ -448,25 +582,152 @@ function OfflineRasd() {
       await commit({ ...ledger, wallets: [...ledger.wallets, w] });
     });
   }
+  function beginEntryEdit(e: LocalEntry) {
+    if (busyRef.current || !opened.current || deletingEntry !== null || editingCategory || deletingCategory) return;
+    setEditingEntry(e.id); setWallet(e.walletId); setKind(e.kind); setEntryCategory(e.categoryId ?? "");
+    const minor = BigInt(e.amountMinor);
+    setAmount(String(minor / 100n) + "." + String(minor % 100n).padStart(2,"0"));
+    setNote(e.note); setDate(e.date);
+    entryForm.current?.scrollIntoView({block:"start"});
+  }
   function addEntry() {
     void action(async () => {
-      if (!wallet || !ledger.wallets.some(w => w.id === wallet))
+      const current = opened.current?.ledger;
+      if (!current || deletingEntry !== null || editingCategory || deletingCategory) throw new Error("أكمل الإجراء الحالي أولًا.");
+      if (!wallet || !current.wallets.some(w => w.id === wallet))
         throw new Error("اختر محفظة موجودة.");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("أدخل تاريخًا صحيحًا.");
-      await commit({ ...ledger, entries: [...ledger.entries, {
-        id: crypto.randomUUID(), walletId: wallet, kind, amountMinor: parseSAR(amount),
-        note: note.trim(), date, createdAt: stamp(),
-      }] });
+      const data = {walletId:wallet, kind, amountMinor:parseSAR(amount), note:note.trim(), date};
+      const id = editingEntry ?? crypto.randomUUID();
+      let next = editingEntry !== null
+        ? correctEntry(current, id, data)
+        : appendEntry(current, {...data, id, createdAt:stamp()});
+      if (next.schema === "rasd-ledger-v3") next = assignEntryCategory(next,id,entryCategory || null);
+      else if (entryCategory) throw new Error("التصنيف غير موجود.");
+      await commit(next);
+      clearEntryForm();
+    });
+  }
+  function saveCategory() {
+    void action(async () => {
+      const current = opened.current?.ledger;
+      if (!current || deletingCategory || editingEntry || deletingEntry) throw new Error("أكمل الإجراء الحالي أولًا.");
+      const next = editingCategory
+        ? renameCategory(current,editingCategory,categoryName.trim())
+        : appendCategory(current,{id:crypto.randomUUID(),name:categoryName.trim(),kind:categoryKind,createdAt:stamp()});
+      await commit(next,false);
+      clearCategoryForm();
+    });
+  }
+  function confirmCategoryDelete(id: string) {
+    void action(async () => {
+      if (deletingCategory !== id || editingCategory || !opened.current || editingEntry || deletingEntry)
+        throw new Error("أكد حذف التصنيف أولًا.");
+      await commit(removeCategory(opened.current.ledger,id),false);
+      if (entryCategory === id) setEntryCategory("");
+      clearCategoryForm();
+    });
+  }
+  function confirmEntryDelete(id: string) {
+    void action(async () => {
+      if (deletingEntry !== id || !opened.current || editingEntry !== null || editingCategory || deletingCategory)
+        throw new Error("أكد حذف الحركة أولًا.");
+      await commit(removeEntry(opened.current.ledger,id));
+      clearEntryForm();
+    });
+  }
+  function beginTransferEdit(t: LocalTransfer) {
+    if (busyRef.current || !opened.current) return;
+    setDeletingTransfer(null); setEditingTransfer(t.id);
+    setTransferFrom(t.fromWalletId); setTransferTo(t.toWalletId);
+    const amount = BigInt(t.amountMinor);
+    setTransferAmount(String(amount / 100n) + "." + String(amount % 100n).padStart(2,"0"));
+    setTransferDate(t.date); setTransferNote(t.note);
+    if (transferDetails.current) {
+      transferDetails.current.open = true;
+      transferDetails.current.scrollIntoView({block:"center"});
+    }
+  }
+  function addTransfer() {
+    void action(async () => {
+      const data = {fromWalletId: transferFrom, toWalletId: transferTo,
+        amountMinor: parseSAR(transferAmount), note: transferNote.trim(), date: transferDate};
+      const current = opened.current?.ledger;
+      if (!current) throw new Error("افتح الخزنة أولًا.");
+      const next = editingTransfer
+        ? correctTransfer(current, editingTransfer, data)
+        : appendTransfer(current, {...data, id: crypto.randomUUID(), createdAt: stamp()});
+      await commit(next);
+      clearTransferForm();
+    });
+  }
+  function confirmTransferDelete(id: string) {
+    void action(async () => {
+      if (deletingTransfer !== id || !opened.current) throw new Error("أكد حذف التحويل أولًا.");
+      await commit(removeTransfer(opened.current.ledger,id));
+      clearTransferForm();
+    });
+  }
+  function beginDebtEdit(debt: LocalDebt) {
+    if (busyRef.current || deletingDebt !== null || settlingDebt !== null || reversingSettlement !== null) return;
+    setEditingDebt(debt.id); setName(debt.person); setDirection(debt.direction);
+    setAmount(formatReportMinor(debt.amountMinor).replace(/,/g,"").replace(" ر.س","")); setNote(debt.note); setDueDate(debt.dueDate ?? "");
+    debtForm.current?.scrollIntoView({block:"start"});
+  }
+  function beginDebtSettlement(debt: LocalDebt) {
+    if (busyRef.current || editingDebt !== null || deletingDebt !== null || reversingSettlement !== null) return;
+    const current = opened.current?.ledger;
+    if (!current || current.wallets.length === 0) { setError("أضف محفظة قبل تسجيل السداد."); return; }
+    const outstanding = debtOutstandingMinor(current,debt.id);
+    if (outstanding <= 0) { setError("هذا الدين مسدد بالكامل."); return; }
+    clearDebtForm();
+    setSettlingDebt(debt.id); setSettlementWallet(current.wallets[0].id);
+    setSettlementAmount(formatReportMinor(outstanding).replace(/,/g,"").replace(" ر.س","")); setSettlementDate(today());
+    debtForm.current?.scrollIntoView({block:"start"});
+  }
+  function saveDebtSettlement(id: string) {
+    void action(async () => {
+      const current = opened.current?.ledger;
+      if (!current || settlingDebt !== id) throw new Error("انتهت جلسة تسجيل السداد.");
+      const debt = current.debts.find(d=>d.id===id);
+      if (!debt) throw new Error("الدين المطلوب غير موجود.");
+      if (!current.wallets.some(w=>w.id===settlementWallet)) throw new Error("اختر محفظة صحيحة.");
+      const amountMinor = parseSAR(settlementAmount);
+      if (amountMinor > debtOutstandingMinor(current,id)) throw new Error("قيمة السداد تتجاوز المتبقي من الدين.");
+      const next = appendDebtSettlement(current,{id:crypto.randomUUID(),debtId:id,walletId:settlementWallet,
+        amountMinor,date:settlementDate,note:settlementNote.trim(),createdAt:stamp()});
+      await commit(next); clearDebtForm();
+    });
+  }
+  function confirmSettlementReversal(debtId: string, settlementId: string) {
+    void action(async () => {
+      const current = opened.current?.ledger;
+      if (!current || current.schema !== "rasd-ledger-v4" || reversingSettlement !== settlementId)
+        throw new Error("انتهت جلسة عكس التسوية.");
+      if (!settlementNote.trim()) throw new Error("اكتب سبب عكس التسوية لحفظه في السجل.");
+      const payment = current.settlements.find(p=>p.id===settlementId && p.debtId===debtId && !p.reversesId);
+      if (!payment) throw new Error("التسوية غير موجودة أو سبق عكسها.");
+      const next = reverseDebtSettlement(current,settlementId,{id:crypto.randomUUID(),date:today(),
+        note:settlementNote.trim(),createdAt:stamp()});
+      await commit(next); clearDebtForm();
     });
   }
   function addDebt() {
     void action(async () => {
-      if (!name.trim()) throw new Error("أدخل اسم الطرف.");
-      if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new Error("تاريخ الاستحقاق غير صحيح.");
-      await commit({ ...ledger, debts: [...ledger.debts, {
-        id: crypto.randomUUID(), person: name.trim(), direction, amountMinor: parseSAR(amount),
-        note: note.trim(), dueDate: dueDate || null, createdAt: stamp(),
-      }] });
+      const current = opened.current?.ledger;
+      if (!current || deletingDebt !== null || settlingDebt !== null || reversingSettlement !== null) throw new Error("افتح الخزنة وألغِ الإجراء الجاري أولًا.");
+      const data = {person:name.trim(),direction,amountMinor:parseSAR(amount),note:note.trim(),dueDate:dueDate || null};
+      const next = editingDebt
+        ? correctDebt(current,editingDebt,data)
+        : appendDebt(current,{...data,id:crypto.randomUUID(),createdAt:stamp()});
+      await commit(next);
+      clearDebtForm();
+    });
+  }
+  function confirmDebtDelete(id: string) {
+    void action(async () => {
+      if (deletingDebt !== id || !opened.current) throw new Error("أكد حذف الدين أولًا.");
+      await commit(removeDebt(opened.current.ledger,id));
+      clearDebtForm();
     });
   }
   async function chooseBackup(event: React.ChangeEvent<HTMLInputElement>) {
@@ -515,6 +776,69 @@ function OfflineRasd() {
       setInfo("اكتملت استعادة النسخة المشفرة محليًا. راجع المحافظ والأرصدة.");
     });
   }
+  function saveBackupDocument() {
+    void action(async () => {
+      const snapshot = fileRef.current, session = opened.current, epoch = lockEpoch.current;
+      if (!snapshot || !session) throw new Error("افتح الخزنة أولًا.");
+      const result = await exportEncryptedDocument(snapshot);
+      if (lockEpoch.current !== epoch || opened.current !== session || fileRef.current !== snapshot) return;
+      setInfo(result.status === "verified"
+        ? "تمت كتابة النسخة المشفرة والتحقق من قراءتها من المزوّد. لا يثبت ذلك اكتمال رفعها للسحابة."
+        : "أُلغيت عملية الحفظ؛ لم تعتمد نسخة جديدة.");
+    });
+  }
+  function saveToChosenFolder() {
+    void action(async () => {
+      const session = opened.current, epoch = lockEpoch.current;
+      if (!session) throw new Error("افتح الخزنة أولًا.");
+      await saveCommittedBackupToFolder();
+      if (lockEpoch.current !== epoch || opened.current !== session) return;
+      setInfo("تم حفظ نسخة جديدة في المجلد والتحقق من قراءتها. لا يثبت ذلك اكتمال الرفع السحابي.");
+    });
+  }
+  function managePeriodicBackup(enabled: boolean) {
+    void action(async () => {
+      const session = opened.current, epoch = lockEpoch.current;
+      if (!session) throw new Error("افتح الخزنة أولًا.");
+      if (enabled && folderStatus !== "granted") throw new Error("اختر مجلدًا وامنح إذن القراءة والكتابة أولًا.");
+      const state = await configurePeriodicConsent(enabled, periodicInterval);
+      if (lockEpoch.current !== epoch || opened.current !== session) return;
+      setPeriodicConsent(state);
+      setPeriodicInterval(state.interval);
+      setInfo(enabled
+        ? state.interval !== periodicInterval
+          ? "تعذر تغيير التواتر؛ أبقى Android الجدول السابق دون تغييره."
+          : state.schedulerActive
+            ? "تم تفعيل النسخ الدوري على Android. سيُنشئ رصد نسخة مشفرة أولية ثم يتابع وفق الجدول الذي يسمح به النظام؛ التوقيت غير مضمون بالدقيقة."
+            : "حُفظت الموافقة لكن لم يؤكد Android تسجيل الجدولة؛ لم نعتبر النسخ الدوري نشطًا."
+        : "تم إيقاف النسخ الدوري وإلغاء المهام المجدولة. لم تُحذف النسخ الموجودة؛ لا تعتمد أي ملف جزئي من محاولة أُوقفت أثناء الكتابة.");
+    });
+  }
+  function manageBackupFolder(clear: boolean) {
+    void action(async () => {
+      const session = opened.current, epoch = lockEpoch.current;
+      if (!session) throw new Error("افتح الخزنة أولًا.");
+      try {
+        if (clear) await clearBackupFolder();
+        else await chooseBackupFolder();
+      } catch (failure) {
+        if (clear && lockEpoch.current === epoch && opened.current === session) {
+          const [status, periodic] = await Promise.all([getBackupFolderStatus(), getPeriodicConsent()]);
+          setFolderStatus(status);
+          setPeriodicConsent(periodic);
+          setPeriodicInterval(periodic.interval);
+        }
+        throw failure;
+      }
+      const status = await getBackupFolderStatus();
+      const periodic = await getPeriodicConsent();
+      if (lockEpoch.current !== epoch || opened.current !== session) return;
+      setFolderStatus(status);
+      setPeriodicConsent(periodic);
+      setPeriodicInterval(periodic.interval);
+      if (clear) setInfo("أُلغي إذن مجلد النسخ. لم تُحذف أي نسخة.");
+    });
+  }
   function manageSafetyCopy(retire: boolean) {
     void action(async()=>{
       const snapshot=fileRef.current, session=opened.current, epoch=lockEpoch.current, revision=importRevision.current;
@@ -542,15 +866,20 @@ function OfflineRasd() {
     <Field label={importMethod==="password"?"كلمة مرور النسخة":"رمز استرداد النسخة"}><input disabled={busy} type="password" value={importPassword} onChange={e=>{importRevision.current++;setImportPassword(e.target.value);setImportPreview(null);setImportConfirm("");}}/></Field>
     <button className="secondary full" disabled={busy||!importPassword} onClick={previewBackup}>فحص ومعاينة النسخة</button>
     {!!importPreview && <>
-      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
+      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
       {!!file && <Field label="كلمة المرور الرئيسية للخزنة الحالية"><input disabled={busy} type="password" autoComplete="current-password" value={importMaster} onChange={e=>setImportMaster(e.target.value)}/></Field>}
       <Field label="للتأكيد، اكتب «استبدال» أو RESTORE"><input disabled={busy} value={importConfirm} onChange={e=>setImportConfirm(e.target.value)} /></Field>
       <button className="danger full" disabled={busy||!isRestoreConfirmation(importConfirm)||!!file&&!importMaster} onClick={restoreBackup}><FileUp size={18}/> استعادة النسخة المشفرة</button>
     </>}
   </>;
-  const totalBalance = ledger.wallets.reduce((sum,w) => sum + walletBalanceMinor(w, ledger.entries),0);
-  const owed = ledger.debts.filter(d=>d.direction==="owed_to_me").reduce((s,d)=>s+d.amountMinor,0);
-  const payable = ledger.debts.filter(d=>d.direction==="i_owe").reduce((s,d)=>s+d.amountMinor,0);
+  const balances = ledgerBalances(ledger);
+  const totalBalance = balances.totalMinor;
+  let debtSummary: ReturnType<typeof debtTotals> | null = null;
+  try { debtSummary = debtTotals(ledger); } catch { /* Preserve access to legacy records with oversized totals. */ }
+  const owed = debtSummary === null ? "يتجاوز حدود الدقة" : fmt(debtSummary.receivableMinor);
+  const payable = debtSummary === null ? "يتجاوز حدود الدقة" : fmt(debtSummary.payableMinor);
+  const reversingPayment = ledger.schema==="rasd-ledger-v4"&&reversingSettlement!==null ? ledger.settlements.find(p=>p.id===reversingSettlement&&!p.reversesId) : undefined;
+  const activeDebt = ledger.debts.find(d=>d.id===(settlingDebt??reversingPayment?.debtId));
   const loginSection = stage === "setup" || stage === "locked" || stage === "show-recovery";
 
   return <div className="app" dir="rtl">
@@ -569,7 +898,7 @@ function OfflineRasd() {
         <div className="centered"><ShieldCheck size={32}/><h1>استرداد حفظ غير مكتمل</h1></div>
         <p>تعثر آخر حفظ على الجهاز. توجد ملفات مشفرة يمكن فحصها، لكن لن يعتمد رصد أي ملف تلقائيًا؛ قد تختلف الأرصدة والعمليات بين النسخ.</p>
         <Field label="اختر الملف الذي تريد فحصه">
-          <select value={recoverySource} onChange={e=>setRecoveryChoice(e.target.value as VaultFileName)}>
+          <select disabled={busy} value={recoverySource} onChange={e=>setRecoveryChoice(e.target.value as VaultFileName)}>
             {recoveryCandidates.map(c=><option key={c.source} value={c.source}>{
               c.source==="pending"?"الملف المؤقت — ربما يحوي أحدث عملية":
               c.source==="previous"?"نسخة الأمان السابقة — ربما أقدم من آخر عملية":
@@ -581,12 +910,12 @@ function OfflineRasd() {
           <input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/>
         </Field>
         <Field label="أو رمز الاسترداد (اختياري بدل كلمة المرور)">
-          <input dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/>
+          <input type="password" autoComplete="off" dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/>
         </Field>
         <button className="secondary full" disabled={busy} onClick={checkRecoveryCandidate}>فحص وفك تشفير النسخة المحددة</button>
         {!!verifiedSummary && <>
           <div className="message good" role="status">
-            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون.
+            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}.
             تحقق من عدد السجلات قبل استبدال الملف الرئيسي.
           </div>
           <Field label="للتأكيد اكتب «اعتماد»"><input value={recoveryDecision} onChange={e=>setRecoveryDecision(e.target.value)}/></Field>
@@ -605,10 +934,10 @@ function OfflineRasd() {
           <button className="primary full" disabled={busy} onClick={create}><ShieldCheck size={18}/> إنشاء خزنة مشفرة</button>
         </>}
         {stage === "show-recovery" && <>
-          <p>اكتب هذا الرمز واحتفظ به خارج الهاتف. يظهر مرة واحدة فقط. إذا نسيت كلمة المرور وفقدت الرمز، لا توجد جهة تستطيع فك تشفير بياناتك.</p>
+          <p>اكتب هذا الرمز واحتفظ به خارج الهاتف. لن تُحفظ الخزنة قبل تأكيد حفظ الرمز. إذا انتهت الجلسة قبل التأكيد، ابدأ الإنشاء مجددًا. إذا نسيت كلمة المرور وفقدت الرمز، لا توجد جهة تستطيع فك تشفير بياناتك.</p>
           <code className="recovery-code" dir="ltr">{recoveryCode}</code>
           <label className="check"><input type="checkbox" checked={recoveryConfirmed} onChange={e=>setRecoveryConfirmed(e.target.checked)}/> حفظت الرمز في مكان آمن بعيدًا عن الهاتف</label>
-          <button className="primary full" disabled={!recoveryConfirmed} onClick={()=>{setRecoveryCode("");setStage("open");setTab("home")}}>فتح رصد</button>
+          <button className="primary full" disabled={busy || !recoveryConfirmed} onClick={confirmCreation}>فتح رصد</button>
         </>}
         {stage === "locked" && <>
           <Field label="كلمة المرور"><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")unlock()}}/></Field>
@@ -632,7 +961,7 @@ function OfflineRasd() {
           </section>}
           <details><summary>نسيت كلمة المرور؟ استخدم رمز الاسترداد</summary>
             <p>الاسم وتاريخ الميلاد وأسئلة الأقارب ليست بديلًا آمنًا للمفتاح السري.</p>
-            <Field label="رمز الاسترداد"><input dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/></Field>
+            <Field label="رمز الاسترداد"><input type="password" autoComplete="off" dir="ltr" autoCapitalize="none" value={recoveryInput} onChange={e=>setRecoveryInput(e.target.value.trim())}/></Field>
             <Field label="كلمة مرور جديدة (12 حرفًا على الأقل)"><input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></Field>
             <Field label="تأكيد الجديدة"><input type="password" value={verify} onChange={e=>setVerify(e.target.value)}/></Field>
             <button className="secondary full" disabled={busy} onClick={recover}><KeyRound size={18}/> استرداد وتغيير كلمة المرور</button>
@@ -642,32 +971,131 @@ function OfflineRasd() {
       {stage === "open" && <>
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
-          <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{fmt(owed)}</b></div><div><small>المبالغ المستحقة عليك</small><b>{fmt(payable)}</b></div></div>
+          <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
+          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
+        {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();setTab("home")}}/>}
         {tab === "wallets" && <section className="panel"><h2><Wallet size={22}/> المحافظ</h2>
           <Field label="اسم المحفظة"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
           <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
           <button className="primary full" disabled={busy} onClick={addWallet}><Plus size={18}/> إضافة محفظة</button>
-          {ledger.wallets.map(w=><div className="item" key={w.id}><span>{w.name}</span><b>{fmt(walletBalanceMinor(w,ledger.entries))}</b></div>)}
+          {ledger.wallets.map(w=><div className="item" key={w.id}><span>{w.name}</span><b>{fmt(balances.walletMinor.get(w.id) ?? 0)}</b></div>)}
+          {ledger.wallets.length >= 2 && <details ref={transferDetails}>
+            <summary>تحويل بين المحافظ</summary>
+            {editingTransfer && <p role="status">تعديل تحويل قائم — لن تُنشأ حركة إضافية.</p>}
+            <p>تسجيل محلي فقط، لا ينفذ تحويلًا بنكيًا ولا يدخل في الإيرادات والمصروفات. قد يصبح الرصيد سالبًا.</p>
+            <Field label="من محفظة"><select disabled={busy} value={transferFrom} onChange={e=>{setTransferFrom(e.target.value);if(e.target.value===transferTo)setTransferTo("");}}><option value="">اختر المصدر</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            <Field label="إلى محفظة"><select disabled={busy} value={transferTo} onChange={e=>setTransferTo(e.target.value)}><option value="">اختر الوجهة</option>{ledger.wallets.filter(w=>w.id!==transferFrom).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            <Field label="مبلغ التحويل بالريال"><input disabled={busy} inputMode="decimal" value={transferAmount} onChange={e=>setTransferAmount(e.target.value)}/></Field>
+            <Field label="تاريخ التحويل"><input disabled={busy} type="date" value={transferDate} onChange={e=>setTransferDate(e.target.value)}/></Field>
+            <Field label="بيان التحويل"><input disabled={busy} maxLength={400} value={transferNote} onChange={e=>setTransferNote(e.target.value)}/></Field>
+            <button className="primary full" disabled={busy||!transferFrom||!transferTo||transferFrom===transferTo||!transferAmount.trim()} onClick={addTransfer}>{editingTransfer ? "حفظ تعديل التحويل" : "حفظ التحويل محليًا"}</button>
+            {editingTransfer && <button className="secondary full" disabled={busy} onClick={clearTransferForm}>إلغاء تعديل التحويل</button>}
+          </details>}
+          {!!ledger.transfers?.length && <><h3>التحويلات الداخلية</h3>{ledger.transfers.slice().reverse().map(t=><div key={t.id}>
+            <div className="item"><span>من {ledger.wallets.find(w=>w.id===t.fromWalletId)?.name} إلى {ledger.wallets.find(w=>w.id===t.toWalletId)?.name}<small>{t.date}{t.note ? " • "+t.note : ""}</small></span><b>{fmt(t.amountMinor)}</b></div>
+            {/* Keep the same two accessible button nodes in the row. The original
+                delete button becomes cancel, never confirm (including a double tap). */}
+            <button className={deletingTransfer===t.id ? "danger" : "secondary"}
+              disabled={busy||(deletingTransfer!==null&&deletingTransfer!==t.id)}
+              onClick={()=>deletingTransfer===t.id ? confirmTransferDelete(t.id) : beginTransferEdit(t)}>
+              {deletingTransfer===t.id ? "تأكيد حذف التحويل" : "تعديل التحويل"}
+            </button>{" "}
+            <button className={deletingTransfer===t.id ? "secondary" : "subtle"}
+              disabled={busy||(deletingTransfer!==t.id&&(editingTransfer!==null||deletingTransfer!==null))}
+              onClick={()=>deletingTransfer===t.id ? setDeletingTransfer(null) : setDeletingTransfer(t.id)}>
+              {deletingTransfer===t.id ? "إلغاء الحذف" : "حذف التحويل"}
+            </button>
+            {deletingTransfer===t.id && <p>هل تريد حذف تحويل {fmt(t.amountMinor)}؟ سيُلغى أثره على الرصيدين معًا.</p>}
+          </div>)}</>}
         </section>}
         {tab === "entries" && <section className="panel"><h2><ArrowUpRight size={22}/> الحركات المالية</h2>
-          <Field label="المحفظة"><select value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-          <Field label="النوع"><select value={kind} onChange={e=>setKind(e.target.value as "income"|"expense")}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
-          <Field label="المبلغ بالريال"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
-          <Field label="التاريخ"><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
-          <Field label="البيان"><input value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
-          <button className="primary full" disabled={busy||!ledger.wallets.length} onClick={addEntry}><Save size={18}/> حفظ الحركة محليًا</button>
-          {ledger.entries.slice().reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}
+          <div ref={entryForm} style={{scrollMarginTop:100}}>
+            {editingEntry !== null && <p role="status">تعديل حركة قائمة — لن تُنشأ حركة إضافية.</p>}
+            <Field label="المحفظة"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            <Field label="النوع"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={kind} onChange={e=>{setKind(e.target.value as "income"|"expense");setEntryCategory("");}}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
+            {!!ledger.categories?.some(c=>c.kind===kind) && <Field label="التصنيف (اختياري)"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={entryCategory} onChange={e=>setEntryCategory(e.target.value)}><option value="">غير مصنف</option>{ledger.categories.filter(c=>c.kind===kind).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
+            <Field label="المبلغ بالريال"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
+            <Field label="التاريخ"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
+            <Field label="البيان"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
+            <button className="primary full" disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null||!wallet||!amount.trim()} onClick={addEntry}><Save size={18}/> {editingEntry!==null?"حفظ تعديل الحركة":"حفظ الحركة محليًا"}</button>
+            <button className="secondary full" disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} onClick={clearEntryForm}>{editingEntry!==null?"إلغاء التعديل":"مسح نموذج الحركة"}</button>
+          </div>
+          {!!ledger.entries.length && <h3>سجل الحركات المالية</h3>}
+          {ledger.entries.slice().reverse().map(e=><div key={e.id}>
+            <div className="item"><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.date}{e.categoryId?" • "+ledger.categories?.find(c=>c.id===e.categoryId)?.name:""}{e.note?" • "+e.note:""}</small></span><b>{fmt(e.amountMinor)}</b></div>
+            <button className={deletingEntry===e.id?"danger":"secondary"} disabled={busy||!!editingCategory||!!deletingCategory||(deletingEntry!==null&&deletingEntry!==e.id)||(editingEntry!==null&&editingEntry!==e.id)}
+              onClick={()=>deletingEntry===e.id?confirmEntryDelete(e.id):editingEntry===e.id?clearEntryForm():beginEntryEdit(e)}>{deletingEntry===e.id?"تأكيد حذف الحركة":editingEntry===e.id?"إلغاء تعديل الحركة":"تعديل الحركة"}</button>{" "}
+            <button className={deletingEntry===e.id?"secondary":"subtle"} disabled={busy||!!editingCategory||!!deletingCategory||(deletingEntry!==e.id&&(editingEntry!==null||deletingEntry!==null))}
+              onClick={()=>deletingEntry===e.id?setDeletingEntry(null):setDeletingEntry(e.id)}>{deletingEntry===e.id?"إلغاء حذف الحركة":"حذف الحركة"}</button>
+            {deletingEntry===e.id && <p>هل تريد حذف {e.kind==="income"?"إيراد":"مصروف"} {fmt(e.amountMinor)}؟ سيُعكس أثره على المحفظة والتقارير.</p>}
+          </div>)}
+          <details>
+            <summary>إدارة التصنيفات المالية</summary>
+            <p>التصنيفات اختيارية. لا تغير رصيد المحفظة، ولا يمكن حذف تصنيف مرتبط بحركات.</p>
+            <Field label="نوع التصنيف"><select value={categoryKind} disabled={busy||!!editingCategory||!!deletingCategory||!!editingEntry||!!deletingEntry} onChange={e=>setCategoryKind(e.target.value as LocalCategory["kind"])}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
+            <Field label="اسم التصنيف"><input value={categoryName} maxLength={180} disabled={busy||!!deletingCategory||!!editingEntry||!!deletingEntry} onChange={e=>setCategoryName(e.target.value)}/></Field>
+            <button className="primary full" disabled={busy||!!deletingCategory||!!editingEntry||!!deletingEntry||!categoryName.trim()} onClick={saveCategory}>{editingCategory?"حفظ اسم التصنيف":"إضافة تصنيف"}</button>
+            <button className="secondary full" disabled={busy} onClick={clearCategoryForm}>مسح نموذج التصنيف</button>
+            {ledger.categories?.map(c=><div key={c.id}>
+              <div className="item"><span>{c.name}<small>{c.kind==="income"?"إيراد":"مصروف"}</small></span></div>
+              <button className={deletingCategory===c.id?"danger":"secondary"} disabled={busy||!!editingEntry||!!deletingEntry||!!editingCategory||(deletingCategory!==null&&deletingCategory!==c.id)} onClick={()=>deletingCategory===c.id?confirmCategoryDelete(c.id):(setEditingCategory(c.id),setCategoryName(c.name),setCategoryKind(c.kind))}>{deletingCategory===c.id?"تأكيد حذف التصنيف":"تعديل التصنيف"}</button>{" "}
+              <button className="secondary" disabled={busy||!!editingCategory||!!editingEntry||!!deletingEntry||(deletingCategory!==null&&deletingCategory!==c.id)||(deletingCategory!==c.id&&ledger.entries.some(e=>e.categoryId===c.id))} onClick={()=>setDeletingCategory(deletingCategory===c.id?null:c.id)}>{deletingCategory===c.id?"إلغاء حذف التصنيف":"حذف التصنيف"}</button>
+              {ledger.entries.some(e=>e.categoryId===c.id)&&<small>مرتبط بحركات مالية</small>}
+            </div>)}
+          </details>
         </section>}
-        {tab === "debts" && <section className="panel"><h2><HandCoins size={22}/> الديون</h2>
-          <Field label="اسم الطرف"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
-          <Field label="النوع"><select value={direction} onChange={e=>setDirection(e.target.value as "owed_to_me"|"i_owe")}><option value="owed_to_me">مستحق لي</option><option value="i_owe">مستحق عليّ</option></select></Field>
-          <Field label="المبلغ بالريال"><input value={amount} inputMode="decimal" onChange={e=>setAmount(e.target.value)}/></Field>
-          <Field label="الاستحقاق (اختياري)"><input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></Field>
-          <Field label="ملاحظات"><input value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
-          <button className="primary full" disabled={busy} onClick={addDebt}><Save size={18}/> حفظ الدين</button>
-          {ledger.debts.slice().reverse().map(d=><div className="item" key={d.id}><span>{d.person}<small>{d.direction==="owed_to_me"?"مستحق لي":"مستحق عليّ"}{d.dueDate?" • "+d.dueDate:""}</small></span><b>{fmt(d.amountMinor)}</b></div>)}
+        {tab === "debts" && <section className="panel"><h2><HandCoins size={22}/> الديون والتسويات</h2>
+          <p className="muted">إقرار الدين لا يغيّر النقد. التحصيل أو السداد يغيّر المحفظة مرة واحدة ولا يُسجل دخلًا أو مصروفًا. عكس التسوية بالكامل يُضاف كسجل مستقل ولا يمحو الحركة الأصلية؛ لتصحيح مبلغ مختلف اعكس السجل كاملًا ثم سجّل المبلغ الصحيح.</p>
+          <div className="stats"><div><small>متبقي مستحق لك</small><b>{owed}</b></div><div><small>متبقي مستحق عليك</small><b>{payable}</b></div></div>
+          {debtSummary === null && <p role="alert">إجماليات الديون خارج حدود الدقة. راجع السجلات قبل اعتماد الأرقام.</p>}
+          <div ref={debtForm} style={{scrollMarginTop:100}}>
+            <p role="status">{reversingSettlement!==null ? "عكس التسوية المحددة بالكامل مع حفظ السبب والسجل الأصلي." : settlingDebt!==null ? "تسجيل سداد للدين المحدد. لن يُسجل كدخل أو مصروف." : editingDebt!==null ? "تعديل إقرار دين قائم." : "إقرار دين جديد."}</p>
+            {/* Reuse mounted controls in all debt modes: Android WebView can omit
+                newly inserted conditional controls from its accessibility tree. */}
+            <Field label="اسم الطرف"><input disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null} value={activeDebt?.person??name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
+            <Field label={settlingDebt!==null?(activeDebt?.direction==="owed_to_me"?"المحفظة المستلمة":"المحفظة التي سيتم السداد منها"):"النوع"}>
+              <select disabled={busy||deletingDebt!==null||reversingSettlement!==null||(settlingDebt===null&&editingDebt!==null&&ledger.schema==="rasd-ledger-v4"&&ledger.settlements.some(p=>p.debtId===editingDebt))}
+                value={settlingDebt!==null?settlementWallet:direction} onChange={e=>settlingDebt!==null?setSettlementWallet(e.target.value):setDirection(e.target.value as "owed_to_me"|"i_owe")}>
+                {settlingDebt!==null?ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>):<><option value="owed_to_me">مستحق لي</option><option value="i_owe">مستحق عليّ</option></>}
+              </select>
+            </Field>
+            <Field label={settlingDebt!==null?"مبلغ السداد بالريال":"المبلغ الأصلي بالريال"}><input disabled={busy||deletingDebt!==null||reversingSettlement!==null} value={settlingDebt!==null?settlementAmount:reversingPayment?formatReportMinor(reversingPayment.amountMinor).replace(/,/g,"").replace(" ر.س",""):amount} inputMode="decimal" onChange={e=>settlingDebt!==null?setSettlementAmount(e.target.value):setAmount(e.target.value)}/></Field>
+            <Field label={settlingDebt!==null?"تاريخ السداد":"الاستحقاق (اختياري)"}><input disabled={busy||deletingDebt!==null||reversingSettlement!==null} type="date" value={settlingDebt!==null?settlementDate:dueDate} onChange={e=>settlingDebt!==null?setSettlementDate(e.target.value):setDueDate(e.target.value)}/></Field>
+            <Field label={reversingSettlement!==null?"سبب عكس التسوية":settlingDebt!==null?"ملاحظة التسوية":"ملاحظات"}><input disabled={busy||deletingDebt!==null} value={settlingDebt!==null||reversingSettlement!==null?settlementNote:note} maxLength={400} onChange={e=>settlingDebt!==null||reversingSettlement!==null?setSettlementNote(e.target.value):setNote(e.target.value)}/></Field>
+            <button className={reversingSettlement!==null?"danger full":"primary full"} disabled={busy||deletingDebt!==null||(reversingSettlement!==null?!reversingPayment||!settlementNote.trim():settlingDebt!==null?!settlementWallet||!settlementAmount.trim():!name.trim()||!amount.trim())}
+              onClick={()=>{if(reversingSettlement!==null){if(reversingPayment)confirmSettlementReversal(reversingPayment.debtId,reversingPayment.id);}else if(settlingDebt!==null)saveDebtSettlement(settlingDebt);else addDebt();}}><Save size={18}/> {reversingSettlement!==null?"تأكيد عكس التسوية وإضافة سجل":settlingDebt!==null?"تسجيل السداد محليًا":editingDebt?"حفظ تعديل الدين":"حفظ الدين"}</button>
+            <button className="secondary full" disabled={busy||deletingDebt!==null} onClick={clearDebtForm}>{reversingSettlement!==null?"إلغاء العكس":settlingDebt!==null?"إلغاء السداد":editingDebt?"إلغاء التعديل":"مسح النموذج"}</button>
+          </div>
+          {ledger.debts.slice().reverse().map(d=>{
+            const history = ledger.schema==="rasd-ledger-v4" ? ledger.settlements.filter(p=>p.debtId===d.id) : [];
+            const reversedIds = new Set(history.filter(p=>p.reversesId).map(p=>p.reversesId!));
+            const outstanding = debtOutstandingMinor(ledger,d.id);
+            return <div key={d.id}>
+              <div className="item"><span>{d.person}<small>{d.direction==="owed_to_me"?"مستحق لي":"مستحق عليّ"} • الأصل {fmt(d.amountMinor)}{d.dueDate?" • "+d.dueDate:""}{d.note?" • "+d.note:""}</small><small>المتبقي {fmt(outstanding)}</small></span><b>{fmt(outstanding)}</b></div>
+              <button className="secondary" disabled={busy||editingDebt!==null||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||outstanding===0||ledger.wallets.length===0}
+                onClick={()=>beginDebtSettlement(d)}>{outstanding===0?"مسدد بالكامل":d.direction==="owed_to_me"?"تسجيل تحصيل":"تسجيل سداد"}</button>{" "}
+              <button className={editingDebt===d.id?"primary":"secondary"} disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(editingDebt!==null&&editingDebt!==d.id)}
+                onClick={()=>editingDebt===d.id?clearDebtForm():beginDebtEdit(d)}>{editingDebt===d.id?"إلغاء التعديل":"تعديل الدين"}</button>{" "}
+              <button className="secondary" disabled={busy||history.length>0||editingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(deletingDebt!==null&&deletingDebt!==d.id)}
+                onClick={()=>setDeletingDebt(deletingDebt===d.id?null:d.id)}>{deletingDebt===d.id?"إلغاء الحذف":"حذف الدين"}</button>
+              {history.length>0 && <small>يوجد سجل تسويات؛ لا يمكن حذف الدين أو تغيير اتجاهه حفاظًا على الأثر المالي.</small>}
+              {deletingDebt===d.id && <div><p>حذف إقرار الدين نهائيًا؟ لا توجد تسويات مرتبطة به.</p><button className="danger" disabled={busy} onClick={()=>confirmDebtDelete(d.id)}>تأكيد حذف الدين</button></div>}
+              {history.length>0 && <div>
+                <h4>سجل التسويات</h4>
+                {history.map(p=>{
+                  const walletName=ledger.wallets.find(w=>w.id===p.walletId)?.name??"محفظة غير معروفة";
+                  const alreadyReversed=!p.reversesId&&reversedIds.has(p.id);
+                  return <div className="item" key={p.id}>
+                    <span>{p.reversesId?"عكس تسوية":"تسوية"} • {fmt(p.amountMinor)}<small>{walletName} • {p.date}{p.note?" • "+p.note:""}{alreadyReversed?" • تم عكسها":""}</small></span>
+                    {!p.reversesId&&!alreadyReversed && <button className={reversingSettlement===p.id?"danger":"secondary"} disabled={busy||settlingDebt!==null||editingDebt!==null||deletingDebt!==null||(reversingSettlement!==null&&reversingSettlement!==p.id)}
+                      onClick={()=>{setReversingSettlement(reversingSettlement===p.id?null:p.id);setSettlementNote("");}}>{reversingSettlement===p.id?"إلغاء العكس":`عكس التسوية بالكامل ${fmt(p.amountMinor)}`}</button>}
+                  </div>;
+                })}
+              </div>}
+            </div>;
+          })}
         </section>}
         {tab === "backup" && <section className="panel"><h2><FileDown size={22}/> النسخ الاحتياطي والاستعادة</h2>
           {supportsAppLockPlatform() && <section className="app-lock-controls">
@@ -701,8 +1129,38 @@ function OfflineRasd() {
           </> : <p className="muted">لفتح رصد بالبصمة أو قفل الجهاز، تحتاج Android 11 أو أحدث وقفل شاشة آمنًا مفعّلًا. سيظل الدخول بكلمة المرور الرئيسية متاحًا.</p>}
           <hr/>
           <p>الملف المُصدّر مشفّر بالكامل، ويمكنك اختيار Google Drive أو تطبيق الملفات في نافذة مشاركة Android. لا تتم أي مزامنة تلقائية.</p>
+          {supportsDocumentExport() && <>
+            <button className="primary full" disabled={busy||!file} onClick={saveBackupDocument}><FileDown size={18}/> حفظ نسخة مشفرة مباشرة</button>
+            <p className="muted">اختر المجلد عبر منتقي Android. يتحقق رصد من إعادة قراءة الملف بعد الكتابة. لا يطلب إذن الوصول العام إلى الملفات.</p>
+          </>}
           <button className="primary full" disabled={busy||!file} onClick={()=>void action(async()=>{if(!fileRef.current)throw Error("الخزنة مغلقة");await shareEncryptedBackup(fileRef.current);setInfo("تم فتح نافذة المشاركة. تأكد بنفسك من حفظ الملف في المكان المختار.");})}><FileDown size={18}/> تصدير نسخة مشفرة</button>
           <hr/>
+          {supportsDocumentExport() && <>
+            <h3>مجلد النسخ الدورية</h3>
+            <p className="muted">اختيار المجلد يحفظ إذن القراءة والكتابة فقط. يمكنك إلغاء الإذن دون حذف أي نسخة موجودة.</p>
+            <p>{folderStatus === "granted" ? "إذن المجلد محفوظ" : folderStatus === "revoked" ? "إذن المجلد غير متاح؛ ألغِه ثم اختر مجلدًا جديدًا" : folderStatus === "none" ? "لم يُحدد مجلد" : "حالة الإذن غير مؤكدة"}</p>
+            {folderStatus === "granted" && <button className="secondary full" disabled={busy||!file} onClick={saveToChosenFolder}>حفظ نسخة في المجلد الآن</button>}
+            {folderStatus === "none"
+              ? <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(false)}>اختيار مجلد النسخ</button>
+              : <button className="secondary full" disabled={busy} onClick={()=>manageBackupFolder(true)}>إلغاء إذن مجلد النسخ</button>}
+            {folderStatus === "granted" && <>
+              <hr/>
+              <h3>النسخ الدوري الاختياري</h3>
+              <p className="muted">يتطلب موافقتك الصريحة. ينشئ رصد نسخة مشفرة مستقلة أولية ثم يطلب من Android تكرارها يوميًا أو أسبوعيًا. التنفيذ يعتمد على قيود النظام والمزوّد؛ لا يضمن توقيتًا دقيقًا ولا يزامن Google Drive تلقائيًا. قد يبقى ملف جزئي إذا أوقفت النسخ أثناء الكتابة؛ اعتمد فقط نسخة أكد رصد اكتمالها.</p>
+              <p role="status">{periodicConsent?.enabled
+                ? periodicConsent.schedulerActive ? "النسخ الدوري مفعّل والجدولة مسجلة في Android." : "الموافقة محفوظة لكن الجدولة غير نشطة؛ أعد تفعيلها."
+                : periodicConsent ? "النسخ الدوري متوقف." : "جار التحقق من حالة الجدولة…"}</p>
+              {periodicConsent?.lastVerifiedAt != null && <p className="muted">آخر نسخة دورية مؤكدة: {new Date(periodicConsent.lastVerifiedAt).toLocaleString("ar-SA")}</p>}
+              {periodicConsent?.lastAttemptAt != null && (periodicConsent.lastVerifiedAt == null || periodicConsent.lastAttemptAt > periodicConsent.lastVerifiedAt) &&
+                <p className="muted" role="status">توجد محاولة أحدث لم يُؤكد اكتمالها بعد؛ سيعيد Android المحاولة وفق سياسة التأخير.</p>}
+              <Field label="تواتر النسخ"><select disabled={busy} value={periodicInterval} onChange={e=>setPeriodicInterval(e.target.value as "daily"|"weekly")}>
+                <option value="daily">يوميًا</option><option value="weekly">أسبوعيًا</option>
+              </select></Field>
+              <button className="primary full" disabled={busy||!file||!periodicConsent} onClick={()=>managePeriodicBackup(true)}>تفعيل أو تحديث النسخ الدوري</button>
+              {periodicConsent?.enabled && <button className="danger full" disabled={busy} onClick={()=>managePeriodicBackup(false)}>إيقاف النسخ الدوري</button>}
+            </>}
+            <hr/>
+          </>}
           <h3>تغيير كلمة المرور الرئيسية</h3>
           <Field label="كلمة المرور الحالية"><input type="password" autoComplete="current-password" value={currentMaster} onChange={e=>setCurrentMaster(e.target.value)}/></Field>
           <Field label="الجديدة (12 حرفًا على الأقل)"><input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></Field>
@@ -734,7 +1192,7 @@ function OfflineRasd() {
     </main>
     {stage === "open" && <nav className="bottom-tabs" aria-label="تنقل رصد المحلي">
       {([["home","الرئيسية",Wallet],["wallets","المحافظ",Wallet],["entries","الحركات",ArrowDownLeft],["debts","الديون",HandCoins],["backup","النسخ",FileDown]] as const).map(([id,label,Icon])=>
-        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");setTab(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
+        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");clearEntryForm();clearCategoryForm();clearDebtForm();setTab(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
       )}
     </nav>}
     <footer>رصد — خزنة محلية مشفرة • إصدار تجريبي مستقل • لا يستخدم خادمًا لحفظ البيانات</footer>

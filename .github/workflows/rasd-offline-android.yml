@@ -44,6 +44,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Test native periodic backup decision policy
+        run: |
+          set -euo pipefail
+          OUT=$(mktemp -d)
+          trap 'rm -rf "$OUT"' EXIT
+          javac -d "$OUT" native/android/RasdPeriodicBackupPolicy.java native/tests/RasdPeriodicBackupPolicyTest.java
+          java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupPolicyTest
+          javac -d "$OUT" native/android/RasdPeriodicBackupPolicy.java native/android/RasdPeriodicBackupState.java native/tests/RasdPeriodicBackupStateTest.java
+          java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupStateTest
+          javac -d "$OUT" native/android/RasdPeriodicBackupSchedule.java native/tests/RasdPeriodicBackupScheduleTest.java
+          java -cp "$OUT" app.lovable.rasd.local.RasdPeriodicBackupScheduleTest
+          javac -d "$OUT" native/android/RasdBackupOperation.java native/tests/RasdBackupOperationTest.java
+          java -cp "$OUT" app.lovable.rasd.local.RasdBackupOperationTest
       - name: Install locked dependencies with Sharp fallback
         run: bash scripts/ci-install-with-sharp-fallback.sh
       - name: Build isolated local-only Android APK
@@ -61,6 +74,11 @@ jobs:
             echo "::error::Offline APK still contains a hosted startup URL"
             exit 1
           fi
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.RECEIVE_BOOT_COMPLETED' "$MANIFEST"
+          grep -q 'app.lovable.rasd.local.RasdPeriodicBackupJobService' "$MANIFEST"
+          grep -q 'android.permission.BIND_JOB_SERVICE' "$MANIFEST"
+          echo 'PASS: persisted local JobScheduler service is packaged only in offline APK'
           echo 'PASS: fully packaged local Android entry with separate application ID'
       - name: Verify hardware-bound unlock is registered ONLY in local APK
         run: |
@@ -110,6 +128,15 @@ jobs:
           check(extraction.find("device-transfer"))
           print("PASS: explicit app-data exclusions for cloud backup and device transfer")
           PY
+      - name: Verify local secure window remains active from onCreate
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("android/app/src/main/java/app/lovable/rasd/local/MainActivity.java").read_text()
+          create=s.split("public void onCreate(",1)[1].split("super.onCreate(",1)[0]
+          assert "getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);" in create
+          assert "clearFlags(WindowManager.LayoutParams.FLAG_SECURE)" not in s
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: rasd-offline-android-beta-apk
@@ -120,7 +147,9 @@ jobs:
   offline-smoke:
     needs: offline-apk
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Full reinstall, SAF, scheduler, transfers and entry regressions can exceed 30 min.
+    # Keep every assertion and per-command timeout; allow the complete suite to finish.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Enable emulator KVM
@@ -151,6 +180,44 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rasd-offline-android-emulator-evidence
+          path: android-offline-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
+  offline-debt-smoke:
+    needs: offline-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable emulator KVM
+        run: |
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: rasd-offline-android-beta-apk
+          path: offline-apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify debt settlements, reversals and encrypted v4 restore on offline emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 2048M
+          heap-size: 256M
+          disable-animations: true
+          emulator-options: -no-window -no-boot-anim -no-snapshot -noaudio -gpu swiftshader_indirect
+          script: bash scripts/android-offline-emulator-smoke.sh offline-apk/app-debug.apk debts
+      - name: Upload debt settlement emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rasd-debt-settlement-emulator-evidence
           path: android-offline-evidence
           if-no-files-found: warn
           retention-days: 14
