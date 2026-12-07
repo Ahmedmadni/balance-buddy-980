@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, ledgerBalances, appendClassifiedEntry, correctClassifiedEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, type LocalCategory, appendDebt, correctDebt, removeDebt, debtTotals, debtOutstandingMinor, appendDebtSettlement, reverseDebtSettlement, type LocalDebt,
+  emptyLedger, parseSAR, ledgerBalances, appendClassifiedEntry, correctClassifiedEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, type LocalCategory, appendDebt, correctDebt, removeDebt, debtTotals, debtOutstandingMinor, appendDebtSettlement, reverseDebtSettlement, setInstallmentPlan, removeInstallmentPlan, type LocalDebt,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -22,6 +22,7 @@ import {
 } from "../src/lib/offline/device-unlock";
 import { AppPatternGrid } from "./AppPatternGrid";
 import { LocalReports } from "./LocalReports";
+import { projectSavedInstallments } from "../src/lib/offline/installment-projection";
 import { localCivilDate, formatReportMinor } from "../src/lib/offline/report-periods";
 import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
@@ -94,7 +95,7 @@ function OfflineRasd() {
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
   const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number } | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number; installmentPlans?: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
   const [importing, setImporting] = useState<RasdVaultFile | null>(null);
   const [importPassword, setImportPassword] = useState("");
@@ -159,16 +160,21 @@ function OfflineRasd() {
   const [settlementDate, setSettlementDate] = useState(today());
   const [settlementNote, setSettlementNote] = useState("");
   const [reversingSettlement, setReversingSettlement] = useState<string | null>(null);
+  const [planDebtId, setPlanDebtId] = useState<string | null>(null);
+  const [planCount, setPlanCount] = useState("");
+  const [planFirstDue, setPlanFirstDue] = useState("");
+  const [planRemoveConfirm, setPlanRemoveConfirm] = useState(false);
   const debtForm = useRef<HTMLDivElement>(null);
   const clearDebtForm = useCallback(() => {
     setEditingDebt(null); setDeletingDebt(null); setSettlingDebt(null); setReversingSettlement(null);
+    setPlanDebtId(null); setPlanCount(""); setPlanFirstDue(""); setPlanRemoveConfirm(false);
     setSettlementWallet(""); setSettlementAmount(""); setSettlementDate(today()); setSettlementNote("");
     setName(""); setAmount(""); setNote(""); setDirection("owed_to_me"); setDueDate("");
   }, []);
 
   useEffect(() => {
-    if (settlingDebt!==null||reversingSettlement!==null) debtForm.current?.scrollIntoView({block:"start"});
-  }, [settlingDebt,reversingSettlement]);
+    if (settlingDebt!==null||reversingSettlement!==null||planDebtId!==null) debtForm.current?.scrollIntoView({block:"start"});
+  }, [settlingDebt,reversingSettlement,planDebtId]);
 
   const lock = useCallback(() => {
     lockEpoch.current++;
@@ -666,6 +672,33 @@ function OfflineRasd() {
       clearTransferForm();
     });
   }
+  function openInstallmentPlan(debt: LocalDebt) {
+    const current = opened.current?.ledger;
+    if (busyRef.current || !current || editingDebt !== null || deletingDebt !== null ||
+        settlingDebt !== null || reversingSettlement !== null || planDebtId !== null) return;
+    const plan = current.installmentPlans?.find(p=>p.debtId===debt.id);
+    clearDebtForm();
+    setPlanDebtId(debt.id);
+    setPlanCount(plan ? String(plan.count) : "");
+    setPlanFirstDue(plan?.firstDue ?? debt.dueDate ?? today());
+  }
+  function saveInstallmentPlan() {
+    void action(async () => {
+      const current = opened.current?.ledger;
+      if (!current || planDebtId === null || planRemoveConfirm) throw new Error("انتهت جلسة خطة الأقساط.");
+      if (!/^[0-9]{1,3}$/.test(planCount)) throw new Error("أدخل عدد أقساط صحيحًا من 1 إلى 600.");
+      await commit(setInstallmentPlan(current,{debtId:planDebtId,count:Number(planCount),firstDue:planFirstDue}));
+      clearDebtForm();
+    });
+  }
+  function deleteInstallmentPlan() {
+    void action(async () => {
+      const current = opened.current?.ledger;
+      if (!current || planDebtId === null || !planRemoveConfirm) throw new Error("أكد إزالة خطة الأقساط أولًا.");
+      await commit(removeInstallmentPlan(current,planDebtId));
+      clearDebtForm();
+    });
+  }
   function beginDebtEdit(debt: LocalDebt) {
     if (busyRef.current || deletingDebt !== null || settlingDebt !== null || reversingSettlement !== null) return;
     setEditingDebt(debt.id); setName(debt.person); setDirection(debt.direction);
@@ -879,6 +912,9 @@ function OfflineRasd() {
   const payable = debtSummary === null ? "يتجاوز حدود الدقة" : fmt(debtSummary.payableMinor);
   const reversingPayment = ledger.settlements!==undefined&&reversingSettlement!==null ? ledger.settlements.find(p=>p.id===reversingSettlement&&!p.reversesId) : undefined;
   const activeDebt = ledger.debts.find(d=>d.id===(settlingDebt??reversingPayment?.debtId));
+  const planDebt = stage === "open" && tab === "debts" ? ledger.debts.find(d=>d.id===planDebtId) : undefined;
+  const savedPlan = planDebt && ledger.installmentPlans?.find(p=>p.debtId===planDebt.id);
+  const installmentRows = savedPlan ? projectSavedInstallments(ledger,savedPlan.debtId,today()) : [];
   const loginSection = stage === "setup" || stage === "locked" || stage === "show-recovery";
 
   return <div className="app" dir="rtl">
@@ -914,7 +950,7 @@ function OfflineRasd() {
         <button className="secondary full" disabled={busy} onClick={checkRecoveryCandidate}>فحص وفك تشفير النسخة المحددة</button>
         {!!verifiedSummary && <>
           <div className="message good" role="status">
-            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}.
+            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}{verifiedSummary.installmentPlans !== undefined ? `، ${verifiedSummary.installmentPlans} خطط أقساط` : ""}.
             تحقق من عدد السجلات قبل استبدال الملف الرئيسي.
           </div>
           <Field label="للتأكيد اكتب «اعتماد»"><input value={recoveryDecision} onChange={e=>setRecoveryDecision(e.target.value)}/></Field>
@@ -1049,6 +1085,20 @@ function OfflineRasd() {
           <p className="muted">إقرار الدين لا يغيّر النقد. التحصيل أو السداد يغيّر المحفظة مرة واحدة ولا يُسجل دخلًا أو مصروفًا. عكس التسوية بالكامل يُضاف كسجل مستقل ولا يمحو الحركة الأصلية؛ لتصحيح مبلغ مختلف اعكس السجل كاملًا ثم سجّل المبلغ الصحيح.</p>
           <div className="stats"><div><small>متبقي مستحق لك</small><b>{owed}</b></div><div><small>متبقي مستحق عليك</small><b>{payable}</b></div></div>
           {debtSummary === null && <p role="alert">إجماليات الديون خارج حدود الدقة. راجع السجلات قبل اعتماد الأرقام.</p>}
+          {planDebt ? <div ref={debtForm} style={{scrollMarginTop:100}} role="region" aria-label="إدارة خطة الأقساط">
+            <h3>خطة الأقساط — {planDebt.person}</h3>
+            <p className="muted">الأقساط جدول استحقاق فقط. لا تُنشئ حركة نقدية. يُوزع صافي التسويات الحالية على الأقدم أولًا.</p>
+            <Field label="عدد الأقساط الشهرية (1–600)"><input disabled={busy||planRemoveConfirm} inputMode="numeric" maxLength={3} value={planCount} onChange={e=>setPlanCount(e.target.value)}/></Field>
+            <Field label="تاريخ أول قسط"><input disabled={busy||planRemoveConfirm} type="date" value={planFirstDue} onChange={e=>setPlanFirstDue(e.target.value)}/></Field>
+            <button className="primary full" disabled={busy||planRemoveConfirm||!planCount||!planFirstDue} onClick={saveInstallmentPlan}><Save size={18}/> {savedPlan?"حفظ تعديل خطة الأقساط":"حفظ خطة الأقساط"}</button>
+            {savedPlan && <>
+              <h4>الجدول المحفوظ ({savedPlan.count})</h4>
+              <p className="muted">المدفوع والمتبقي محسوبان من التسويات الحالية، وليس من تاريخ استحقاق القسط.</p>
+              {installmentRows.map(p=><div className="item" key={p.number}><span>القسط {p.number} • {p.dueDate}<small>الأصل {fmt(p.amountMinor)} • المدفوع {fmt(p.paidMinor)} • {p.status==="paid"?"مسدد":p.status==="overdue"?"متأخر":p.status==="partial"?"مسدد جزئيًا":"غير مسدد"}</small></span><b>المتبقي {fmt(p.remainingMinor)}</b></div>)}
+              {planRemoveConfirm ? <div><p>إزالة الجدول فقط؟ يبقى الدين وجميع التسويات والأرصدة دون تغيير.</p><button className="danger full" disabled={busy} onClick={deleteInstallmentPlan}>تأكيد إزالة خطة الأقساط</button><button className="secondary full" disabled={busy} onClick={()=>setPlanRemoveConfirm(false)}>إلغاء الإزالة</button></div> : <button className="secondary full" disabled={busy} onClick={()=>setPlanRemoveConfirm(true)}>إزالة خطة الأقساط</button>}
+            </>}
+            <button className="secondary full" disabled={busy} onClick={clearDebtForm}>العودة إلى الديون</button>
+          </div> : <>
           <div ref={debtForm} style={{scrollMarginTop:100}}>
             <p role="status">{reversingSettlement!==null ? "عكس التسوية المحددة بالكامل مع حفظ السبب والسجل الأصلي." : settlingDebt!==null ? "تسجيل سداد للدين المحدد. لن يُسجل كدخل أو مصروف." : editingDebt!==null ? "تعديل إقرار دين قائم." : "إقرار دين جديد."}</p>
             {/* Reuse mounted controls in all debt modes: Android WebView can omit
@@ -1071,15 +1121,18 @@ function OfflineRasd() {
             const history = ledger.settlements!==undefined ? ledger.settlements.filter(p=>p.debtId===d.id) : [];
             const reversedIds = new Set(history.filter(p=>p.reversesId).map(p=>p.reversesId!));
             const outstanding = debtOutstandingMinor(ledger,d.id);
+            const plan = ledger.installmentPlans?.find(p=>p.debtId===d.id);
             return <div key={d.id}>
               <div className="item"><span>{d.person}<small>{d.direction==="owed_to_me"?"مستحق لي":"مستحق عليّ"} • الأصل {fmt(d.amountMinor)}{d.dueDate?" • "+d.dueDate:""}{d.note?" • "+d.note:""}</small><small>المتبقي {fmt(outstanding)}</small></span><b>{fmt(outstanding)}</b></div>
               <button className="secondary" disabled={busy||editingDebt!==null||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||outstanding===0||ledger.wallets.length===0}
                 onClick={()=>beginDebtSettlement(d)}>{outstanding===0?"مسدد بالكامل":d.direction==="owed_to_me"?"تسجيل تحصيل":"تسجيل سداد"}</button>{" "}
               <button className={editingDebt===d.id?"primary":"secondary"} disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(editingDebt!==null&&editingDebt!==d.id)}
                 onClick={()=>editingDebt===d.id?clearDebtForm():beginDebtEdit(d)}>{editingDebt===d.id?"إلغاء التعديل":"تعديل الدين"}</button>{" "}
-              <button className="secondary" disabled={busy||history.length>0||editingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(deletingDebt!==null&&deletingDebt!==d.id)}
+              <button className="secondary" disabled={busy||history.length>0||!!plan||editingDebt!==null||settlingDebt!==null||reversingSettlement!==null||(deletingDebt!==null&&deletingDebt!==d.id)}
                 onClick={()=>setDeletingDebt(deletingDebt===d.id?null:d.id)}>{deletingDebt===d.id?"إلغاء الحذف":"حذف الدين"}</button>
-              {history.length>0 && <small>يوجد سجل تسويات؛ لا يمكن حذف الدين أو تغيير اتجاهه حفاظًا على الأثر المالي.</small>}
+              <button className="secondary" disabled={busy||editingDebt!==null||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null} onClick={()=>openInstallmentPlan(d)}>{plan?`إدارة الأقساط (${plan.count})`:"إنشاء خطة أقساط"}</button>
+               {plan && <small>أزل خطة الأقساط قبل حذف الدين أو تغيير أصله أو اتجاهه.</small>}
+               {history.length>0 && <small>يوجد سجل تسويات؛ لا يمكن حذف الدين أو تغيير اتجاهه حفاظًا على الأثر المالي.</small>}
               {deletingDebt===d.id && <div><p>حذف إقرار الدين نهائيًا؟ لا توجد تسويات مرتبطة به.</p><button className="danger" disabled={busy} onClick={()=>confirmDebtDelete(d.id)}>تأكيد حذف الدين</button></div>}
               {history.length>0 && <div>
                 <h4>سجل التسويات</h4>
@@ -1095,6 +1148,7 @@ function OfflineRasd() {
               </div>}
             </div>;
           })}
+          </>}
         </section>}
         {tab === "backup" && <section className="panel"><h2><FileDown size={22}/> النسخ الاحتياطي والاستعادة</h2>
           {supportsAppLockPlatform() && <section className="app-lock-controls">
