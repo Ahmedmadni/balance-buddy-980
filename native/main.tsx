@@ -8,7 +8,7 @@ import {
   unlockWithRecoveryCode, type RasdVaultFile, type OpenedVault,
 } from "../src/lib/offline/crypto";
 import {
-  emptyLedger, parseSAR, ledgerBalances, appendEntry, correctEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, assignEntryCategory, type LocalCategory, appendDebt, correctDebt, removeDebt, debtTotals, debtOutstandingMinor, appendDebtSettlement, reverseDebtSettlement, type LocalDebt,
+  emptyLedger, parseSAR, ledgerBalances, appendClassifiedEntry, correctClassifiedEntry, removeEntry, type LocalEntry, appendTransfer, correctTransfer, removeTransfer, type LocalTransfer, type LocalLedger, type LocalWallet, appendCategory, renameCategory, removeCategory, type LocalCategory, appendDebt, correctDebt, removeDebt, debtTotals, debtOutstandingMinor, appendDebtSettlement, reverseDebtSettlement, type LocalDebt,
 } from "../src/lib/offline/ledger";
 import {
   inspectDeviceVault, recoverDeviceVault, saveDeviceVault, shareEncryptedBackup,
@@ -598,11 +598,9 @@ function OfflineRasd() {
         throw new Error("اختر محفظة موجودة.");
       const data = {walletId:wallet, kind, amountMinor:parseSAR(amount), note:note.trim(), date};
       const id = editingEntry ?? crypto.randomUUID();
-      let next = editingEntry !== null
-        ? correctEntry(current, id, data)
-        : appendEntry(current, {...data, id, createdAt:stamp()});
-      if (next.schema === "rasd-ledger-v3") next = assignEntryCategory(next,id,entryCategory || null);
-      else if (entryCategory) throw new Error("التصنيف غير موجود.");
+      const next = editingEntry !== null
+        ? correctClassifiedEntry(current, id, data, entryCategory || null)
+        : appendClassifiedEntry(current, {...data, id, createdAt:stamp()}, entryCategory || null);
       await commit(next);
       clearEntryForm();
     });
