@@ -3,7 +3,7 @@ set -euo pipefail
 APP="app.lovable.rasd.local"
 APK="${1:?APK required}"
 MODE="${2:-full}"
-case "$MODE" in full|debts) ;; *) echo "Unknown smoke mode"; exit 2 ;; esac
+case "$MODE" in full|debts|installments) ;; *) echo "Unknown smoke mode"; exit 2 ;; esac
 EVIDENCE=android-offline-evidence
 mkdir -p "$EVIDENCE"
 adb install -r "$APK"
@@ -40,6 +40,11 @@ python3 scripts/android-offline-vault-persistence.py "$APK"
 # Separate debt job shares the verified setup and synthetic v1 fixture.
 if [ "$MODE" = debts ]; then
   python3 scripts/android-offline-debts.py "$APK"
+  exit 0
+fi
+
+if [ "$MODE" = installments ]; then
+  python3 scripts/android-offline-installments.py "$APK"
   exit 0
 fi
 
