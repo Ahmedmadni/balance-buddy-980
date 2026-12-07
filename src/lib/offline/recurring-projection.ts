@@ -1,0 +1,68 @@
+import { installmentCivilDate } from "./installment-terms";
+import { validateLedger, type LocalLedger, type LocalEntry } from "./ledger";
+
+export type RecurringFrequency = "weekly" | "monthly" | "annual";
+export interface RecurringTerms {
+  id: string;
+  walletId: string;
+  kind: LocalEntry["kind"];
+  amountMinor: number;
+  note: string;
+  categoryId?: string;
+  firstDue: string;
+  endDue?: string;
+  frequency: RecurringFrequency;
+}
+const DAY = 86_400_000;
+
+/** A projection is never a posted transaction. No implicit writes or cash effects. */
+export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTerms,
+  from: string, through: string) {
+  const current = validateLedger(ledger);
+  if (typeof terms.id !== "string" || !terms.id.trim() || terms.id.length > 180 ||
+      !current.wallets.some(w=>w.id===terms.walletId) ||
+      (terms.kind !== "income" && terms.kind !== "expense") ||
+      !Number.isSafeInteger(terms.amountMinor) || terms.amountMinor < 1 ||
+      terms.amountMinor > 100_000_000_000_00 ||
+      typeof terms.note !== "string" || terms.note.length > 400)
+    throw new Error("شروط العملية الدورية غير صالحة.");
+  if (terms.categoryId !== undefined && !current.categories?.some(c=>c.id===terms.categoryId && c.kind===terms.kind))
+    throw new Error("تصنيف العملية الدورية غير صالح.");
+  if (terms.frequency !== "weekly" && terms.frequency !== "monthly" && terms.frequency !== "annual")
+    throw new Error("تكرار غير صالح.");
+  const anchor = installmentCivilDate(terms.firstDue);
+  const first = installmentCivilDate(from).getTime();
+  const last = installmentCivilDate(through).getTime();
+  const stop = terms.endDue === undefined ? last : Math.min(last, installmentCivilDate(terms.endDue).getTime());
+  if (last < first || (terms.endDue !== undefined && terms.endDue < terms.firstDue))
+    throw new Error("نطاق العملية الدورية غير صالح.");
+  // Bound previews to 10 years to avoid unbounded output or expensive enumeration.
+  if (last-first > 3660*DAY) throw new Error("نطاق المعاينة يتجاوز عشر سنوات.");
+  const rows: { templateId: string; date: string; walletId: string; kind: LocalEntry["kind"]; amountMinor: number; note: string; categoryId?: string }[] = [];
+  const push = (date: Date) => {
+    const time = date.getTime();
+    if (time < first || time > stop) return;
+    rows.push({templateId:terms.id,date:date.toISOString().slice(0,10),walletId:terms.walletId,
+      kind:terms.kind,amountMinor:terms.amountMinor,note:terms.note,
+      ...(terms.categoryId===undefined?{}:{categoryId:terms.categoryId})});
+  };
+  if (stop < first || stop < anchor.getTime()) return rows;
+  if (terms.frequency === "weekly") {
+    const step=7*DAY;
+    const offset=Math.max(0,Math.ceil((first-anchor.getTime())/step));
+    for(let n=anchor.getTime()+offset*step;n<=stop;n+=step) push(new Date(n));
+  } else {
+    const stride=terms.frequency==="monthly"?1:12;
+    const origin=anchor.getUTCFullYear()*12+anchor.getUTCMonth();
+    const start=new Date(first);
+    const startMonth=start.getUTCFullYear()*12+start.getUTCMonth();
+    const end=new Date(stop);
+    const endMonth=end.getUTCFullYear()*12+end.getUTCMonth();
+    for(let month=origin+Math.max(0,Math.floor((startMonth-origin)/stride))*stride;month<=endMonth;month+=stride){
+      const year=Math.floor(month/12), m=month%12;
+      const day=Math.min(anchor.getUTCDate(),new Date(Date.UTC(year,m+1,0)).getUTCDate());
+      push(new Date(Date.UTC(year,m,day)));
+    }
+  }
+  return rows;
+}
