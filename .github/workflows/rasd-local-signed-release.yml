@@ -1,0 +1,170 @@
+name: Rasd local signed release (APK + AAB)
+
+# Manual only. Builds signed release files and uploads them as private
+# workflow artifacts. Never publishes to Google Play.
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Version code (integer, must increase every release)"
+        required: true
+        default: "1"
+      version_name:
+        description: "Version name shown to users (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+
+permissions:
+  contents: read
+
+jobs:
+  local-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CAP_ENV: production
+      CAP_LOCAL_ONLY: '1'
+      RELEASE_VERSION_CODE: ${{ inputs.version_code }}
+      RELEASE_VERSION_NAME: ${{ inputs.version_name }}
+    steps:
+      - name: Require dispatch from main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Verify signing secrets are configured
+        env:
+          KS_B64: ${{ secrets.RASD_LOCAL_ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.RASD_LOCAL_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RASD_LOCAL_ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RASD_LOCAL_ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.RASD_LOCAL_ANDROID_CERT_SHA256 }}
+        run: |
+          missing=0
+          for n in KS_B64 KS_PASS KEY_ALIAS KEY_PASS EXPECTED_CERT; do
+            if [ -z "${!n}" ]; then echo "::error::Missing signing secret ($n)"; missing=1; fi
+          done
+          [ "$missing" = 0 ]
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "::error::Configure the expected local signing certificate SHA-256 (64 hex characters)"; exit 1; }
+          [[ "$RELEASE_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$RELEASE_VERSION_CODE" -le 2100000000 ] || { echo "::error::version_code must be between 1 and 2100000000"; exit 1; }
+          [[ "$RELEASE_VERSION_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$ ]] || { echo "::error::version_name must be 1-64 safe version characters"; exit 1; }
+
+      - name: Install locked dependencies with Sharp fallback
+        run: bash scripts/ci-install-with-sharp-fallback.sh
+      - run: bun run test:unit
+      - run: bun run audit:prod
+
+      - name: Verify local code and build the offline WebView
+        run: |
+          bun run typecheck
+          bun test src/lib/offline
+          bun run build:offline
+          test -s dist-native/index.html
+          if grep -ERq '(supabase\.co|balance-buddy-980\.lovable\.app|auth/v1/authorize)' dist-native/assets; then
+            echo "::error::Remote backend endpoint in local bundle"; exit 1
+          fi
+      - name: Prepare isolated Android project
+        run: |
+          node scripts/ensure-android.mjs
+          bun run android:assets
+          bunx cap sync android
+          grep -q 'FLAG_SECURE' android/app/src/main/java/app/lovable/rasd/local/MainActivity.java
+          grep -q 'registerPlugin(RasdDeviceUnlockPlugin.class)' android/app/src/main/java/app/lovable/rasd/local/MainActivity.java
+          grep -q 'registerPlugin(RasdAppLockPlugin.class)' android/app/src/main/java/app/lovable/rasd/local/MainActivity.java
+          python3 scripts/verify-local-release.py source android/app/src/main
+
+      - name: Set version
+        run: |
+          f=android/app/build.gradle
+          sed -i -E "s/versionCode [0-9]+/versionCode $RELEASE_VERSION_CODE/" "$f"
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"$RELEASE_VERSION_NAME\"/" "$f"
+          grep -E "versionCode|versionName" "$f"
+
+      - name: Restore keystore (temporary, runner only)
+        env:
+          KS_B64: ${{ secrets.RASD_LOCAL_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$KS_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
+          test -s "$RUNNER_TEMP/release.keystore"
+
+      - name: Build signed APK and AAB
+        working-directory: android
+        env:
+          KS_PASS: ${{ secrets.RASD_LOCAL_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RASD_LOCAL_ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RASD_LOCAL_ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+
+      - name: Verify APK signature
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs android/app/build/outputs/apk/release/*.apk | grep -v -i "password"
+
+      - name: Verify AAB signature and matching pinned signing certificate
+        env:
+          EXPECTED_CERT: ${{ vars.RASD_LOCAL_ANDROID_CERT_SHA256 }}
+        run: |
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          jarsigner -verify "$aab" > "$RUNNER_TEMP/aab-verification.txt" 2>&1
+          grep -q 'jar verified\.' "$RUNNER_TEMP/aab-verification.txt" || { echo "::error::AAB signature verification failed"; exit 1; }
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk_cert=$("$BT/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+          aab_cert=$(keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+          test -n "$apk_cert" && test "$apk_cert" = "$aab_cert" || { echo "::error::APK and AAB signing certificates do not match"; exit 1; }
+          test "$apk_cert" = "$(printf %s "$EXPECTED_CERT" | tr A-F a-f)" || { echo "::error::Unexpected local signing certificate"; exit 1; }
+          printf 'certificate_sha256=%s\ncommit=%s\nversion_code=%s\nversion_name=%s\n' "$apk_cert" "$GITHUB_SHA" "$RELEASE_VERSION_CODE" "$RELEASE_VERSION_NAME" > local-release-identity.txt
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Verify both signed artifacts are local-only and have the requested version
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          tool="$RUNNER_TEMP/bundletool.jar"
+          curl --fail --silent --show-error --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$tool"
+          printf '%s  %s\n' '378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584' "$tool" | sha256sum -c -
+          apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/apk-manifest.xml"
+          java -jar "$tool" validate --bundle="$aab"
+          java -jar "$tool" dump manifest --bundle="$aab" --module=base > "$RUNNER_TEMP/aab-manifest.xml"
+          python3 scripts/verify-local-release.py package "$apk" "$RUNNER_TEMP/apk-manifest.xml" "$RELEASE_VERSION_CODE" "$RELEASE_VERSION_NAME"
+          python3 scripts/verify-local-release.py package "$aab" "$RUNNER_TEMP/aab-manifest.xml" "$RELEASE_VERSION_CODE" "$RELEASE_VERSION_NAME"
+
+      - name: Record checksums
+        run: |
+          sha256sum android/app/build/outputs/apk/release/*.apk android/app/build/outputs/bundle/release/*.aab > local-release-sha256.txt
+          cat local-release-sha256.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rasd-local-signed-candidate-${{ inputs.version_name }}-${{ inputs.version_code }}
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+            local-release-sha256.txt
+            local-release-identity.txt
+          if-no-files-found: error
+          retention-days: 30
