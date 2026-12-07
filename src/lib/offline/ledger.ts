@@ -299,6 +299,22 @@ export function assignEntryCategory(ledger: LocalLedger, entryId: string, catego
 }
 
 
+/** Compose a classified entry mutation into a single validated snapshot.
+ * The caller persists only the returned snapshot. Older schemas permit
+ * unclassified entries without an implicit schema upgrade. */
+function withEntryCategory(ledger: LocalLedger, entryId: string, categoryId: string | null): LocalLedger {
+  if (ledger.categories !== undefined) return assignEntryCategory(ledger, entryId, categoryId);
+  if (categoryId !== null) throw new Error("التصنيف غير موجود.");
+  return ledger;
+}
+export function appendClassifiedEntry(ledger: LocalLedger, entry: Omit<LocalEntry, "categoryId">, categoryId: string | null): LocalLedger {
+  return withEntryCategory(appendEntry(ledger, entry), entry.id, categoryId);
+}
+export function correctClassifiedEntry(ledger: LocalLedger, entryId: string, correction: EntryCorrection, categoryId: string | null): LocalLedger {
+  return withEntryCategory(correctEntry(ledger, entryId, correction), entryId, categoryId);
+}
+
+
 /** Debt declarations are receivables/payables, not cash movements.
  * Settlements require a separate, atomic wallet transaction in a future schema. */
 export function debtTotals(ledger: LocalLedger) {
