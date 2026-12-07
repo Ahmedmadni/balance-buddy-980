@@ -173,8 +173,8 @@ function OfflineRasd() {
   }, []);
 
   useEffect(() => {
-    if (settlingDebt!==null||reversingSettlement!==null) debtForm.current?.scrollIntoView({block:"start"});
-  }, [settlingDebt,reversingSettlement]);
+    if (settlingDebt!==null||reversingSettlement!==null||planDebtId!==null) debtForm.current?.scrollIntoView({block:"start"});
+  }, [settlingDebt,reversingSettlement,planDebtId]);
 
   const lock = useCallback(() => {
     lockEpoch.current++;
@@ -1085,7 +1085,7 @@ function OfflineRasd() {
           <p className="muted">إقرار الدين لا يغيّر النقد. التحصيل أو السداد يغيّر المحفظة مرة واحدة ولا يُسجل دخلًا أو مصروفًا. عكس التسوية بالكامل يُضاف كسجل مستقل ولا يمحو الحركة الأصلية؛ لتصحيح مبلغ مختلف اعكس السجل كاملًا ثم سجّل المبلغ الصحيح.</p>
           <div className="stats"><div><small>متبقي مستحق لك</small><b>{owed}</b></div><div><small>متبقي مستحق عليك</small><b>{payable}</b></div></div>
           {debtSummary === null && <p role="alert">إجماليات الديون خارج حدود الدقة. راجع السجلات قبل اعتماد الأرقام.</p>}
-          {planDebt ? <section aria-label="إدارة خطة الأقساط">
+          {planDebt ? <div ref={debtForm} style={{scrollMarginTop:100}} role="region" aria-label="إدارة خطة الأقساط">
             <h3>خطة الأقساط — {planDebt.person}</h3>
             <p className="muted">الأقساط جدول استحقاق فقط. لا تُنشئ حركة نقدية. يُوزع صافي التسويات الحالية على الأقدم أولًا.</p>
             <Field label="عدد الأقساط الشهرية (1–600)"><input disabled={busy||planRemoveConfirm} inputMode="numeric" maxLength={3} value={planCount} onChange={e=>setPlanCount(e.target.value)}/></Field>
@@ -1098,7 +1098,7 @@ function OfflineRasd() {
               {planRemoveConfirm ? <div><p>إزالة الجدول فقط؟ يبقى الدين وجميع التسويات والأرصدة دون تغيير.</p><button className="danger full" disabled={busy} onClick={deleteInstallmentPlan}>تأكيد إزالة خطة الأقساط</button><button className="secondary full" disabled={busy} onClick={()=>setPlanRemoveConfirm(false)}>إلغاء الإزالة</button></div> : <button className="secondary full" disabled={busy} onClick={()=>setPlanRemoveConfirm(true)}>إزالة خطة الأقساط</button>}
             </>}
             <button className="secondary full" disabled={busy} onClick={clearDebtForm}>العودة إلى الديون</button>
-          </section> : <>
+          </div> : <>
           <div ref={debtForm} style={{scrollMarginTop:100}}>
             <p role="status">{reversingSettlement!==null ? "عكس التسوية المحددة بالكامل مع حفظ السبب والسجل الأصلي." : settlingDebt!==null ? "تسجيل سداد للدين المحدد. لن يُسجل كدخل أو مصروف." : editingDebt!==null ? "تعديل إقرار دين قائم." : "إقرار دين جديد."}</p>
             {/* Reuse mounted controls in all debt modes: Android WebView can omit
