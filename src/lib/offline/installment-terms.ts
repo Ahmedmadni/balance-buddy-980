@@ -11,7 +11,7 @@ export function installmentCivilDate(value: string): Date {
   return date;
 }
 
-export function buildInstallmentSchedule(amountMinor: number, count: number, firstDue: string) {
+export function validateInstallmentTerms(amountMinor: number, count: number, firstDue: string): Date {
   if (!Number.isSafeInteger(amountMinor) || amountMinor < 1)
     throw new Error("مبلغ الأقساط غير صحيح.");
   const start = installmentCivilDate(firstDue);
@@ -19,6 +19,11 @@ export function buildInstallmentSchedule(amountMinor: number, count: number, fir
     throw new Error("عدد الأقساط غير صحيح.");
   if (start.getUTCFullYear() * 12 + start.getUTCMonth() + count - 1 > 9999 * 12 + 11)
     throw new Error("تاريخ خارج الحدود.");
+  return start;
+}
+
+export function buildInstallmentSchedule(amountMinor: number, count: number, firstDue: string) {
+  const start = validateInstallmentTerms(amountMinor, count, firstDue);
   const total = BigInt(amountMinor), n = BigInt(count);
   const base = total / n, remainder = total % n;
   return Array.from({ length: count }, (_, i) => {

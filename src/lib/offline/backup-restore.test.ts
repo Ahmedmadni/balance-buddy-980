@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createVault, sealVault, unlockWithPassword } from "./crypto";
-import { appendCategory, appendDebt, appendDebtSettlement, appendEntry, appendTransfer, assignEntryCategory } from "./ledger";
+import { appendCategory, appendDebt, appendDebtSettlement, appendEntry, appendTransfer, assignEntryCategory, setInstallmentPlan } from "./ledger";
 import { previewEncryptedBackup, restoreVerifiedBackup, type RestoreRequest } from "./backup-restore";
 import { commitVaultFiles, type VaultFiles, type VaultFileName } from "./vault-transaction";
 
@@ -110,6 +110,22 @@ test("v4 encrypted preview and restore preserve settlement history and report it
   backup.keyBytes.fill(0);
   const preview=await previewEncryptedBackup(target,f.request.credential);
   expect(preview.summary).toEqual({wallets:1,entries:0,debts:1,balanceMinor:125956,currency:"SAR",transfers:0,categories:0,settlements:1});
+  const restored=await restoreVerifiedBackup(f.io,f.safety,{...f.request,backup:target,preview});
+  try {expect(restored.ledger).toEqual(ledger);} finally {restored.keyBytes.fill(0);}
+},120000);
+
+test("v5 encrypted backup preview and restore preserve plan terms and settlements",async()=>{
+  const f=await fixture();
+  const backup=await unlockWithPassword(f.target,backupPassword);
+  const stamp="2026-12-07T00:00:00Z";
+  const debt=appendDebt(backup.ledger,{id:"d",person:"Synthetic",direction:"owed_to_me",amountMinor:10001,note:"",dueDate:null,createdAt:stamp});
+  const paid=appendDebtSettlement(debt,{id:"s",debtId:"d",walletId:"test",amountMinor:2500,date:"2026-12-07",note:"Synthetic payment",createdAt:stamp});
+  const ledger=setInstallmentPlan(paid,{debtId:"d",count:3,firstDue:"2027-01-31"});
+  let target;
+  try {target=await sealVault(f.target,backup.keyBytes,ledger);} finally {backup.keyBytes.fill(0);}
+  expect(JSON.stringify(target)).not.toContain("2027-01-31");
+  const preview=await previewEncryptedBackup(target,f.request.credential);
+  expect(preview.summary).toEqual({wallets:1,entries:0,debts:1,balanceMinor:125956,currency:"SAR",transfers:0,categories:0,settlements:1,installmentPlans:1});
   const restored=await restoreVerifiedBackup(f.io,f.safety,{...f.request,backup:target,preview});
   try {expect(restored.ledger).toEqual(ledger);} finally {restored.keyBytes.fill(0);}
 },120000);
