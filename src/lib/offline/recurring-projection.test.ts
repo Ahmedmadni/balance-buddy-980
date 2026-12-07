@@ -1,0 +1,44 @@
+import { describe, expect, test } from "bun:test";
+import { emptyLedger, appendCategory, appendDebt, setInstallmentPlan, ledgerBalances, type LocalLedger } from "./ledger";
+import { projectRecurringEntries, type RecurringTerms } from "./recurring-projection";
+const stamp="2026-12-07T00:00:00Z";
+const base:LocalLedger={...emptyLedger(),wallets:[{id:"w",name:"Synthetic",openingMinor:10000,createdAt:stamp}]};
+const terms:RecurringTerms={id:"rent",walletId:"w",kind:"expense",amountMinor:12345,note:"Synthetic",firstDue:"2027-01-31",frequency:"monthly"};
+const dates=(rows:ReturnType<typeof projectRecurringEntries>)=>rows.map(r=>r.date);
+describe("offline recurring projections",()=>{
+  test("monthly dates clamp independently and retain the original day",()=>{
+    expect(dates(projectRecurringEntries(base,terms,"2027-01-01","2027-04-30"))).toEqual(["2027-01-31","2027-02-28","2027-03-31","2027-04-30"]);
+    expect(dates(projectRecurringEntries(base,terms,"2027-02-01","2027-03-31"))).toEqual(["2027-02-28","2027-03-31"]);
+  });
+  test("leap-year annual anniversary returns to February 29",()=>{
+    expect(dates(projectRecurringEntries(base,{...terms,frequency:"annual",firstDue:"2024-02-29"},"2025-01-01","2028-12-31"))).toEqual(["2025-02-28","2026-02-28","2027-02-28","2028-02-29"]);
+  });
+  test("weekly intervals and end date are inclusive, including year boundary",()=>{
+    const weekly={...terms,frequency:"weekly" as const,firstDue:"2026-12-28",endDue:"2027-01-11"};
+    expect(dates(projectRecurringEntries(base,weekly,"2027-01-01","2027-02-01"))).toEqual(["2027-01-04","2027-01-11"]);
+    expect(projectRecurringEntries(base,weekly,"2027-01-12","2027-02-01")).toEqual([]);
+    expect(projectRecurringEntries(base,weekly,"2026-01-01","2026-12-27")).toEqual([]);
+  });
+  test("supports distant anchors and calendar bounds without generating intervening rows",()=>{
+    expect(dates(projectRecurringEntries(base,{...terms,firstDue:"1000-01-31"},"9999-11-01","9999-12-31"))).toEqual(["9999-11-30","9999-12-31"]);
+  });
+  test("rejects invalid references, values, and dates rather than silently skipping them",()=>{
+    for(const invalid of [{...terms,id:""},{...terms,walletId:"missing"},{...terms,amountMinor:0},{...terms,amountMinor:1.5},{...terms,amountMinor:Number.MAX_SAFE_INTEGER},{...terms,firstDue:"2027-02-30"},{...terms,endDue:"2027-01-01"},{...terms,categoryId:"missing"}]){
+      expect(()=>projectRecurringEntries(base,invalid,"2027-01-01","2027-12-31")).toThrow();
+    }
+    expect(()=>projectRecurringEntries(base,terms,"2027-02-01","2027-01-01")).toThrow();
+    expect(()=>projectRecurringEntries(base,terms,"2027-01-01","2040-01-01")).toThrow();
+  });
+  test("projection preserves v5, cash balances, installments and categories without posting",()=>{
+    const categorized=appendCategory(base,{id:"c",name:"Rent",kind:"expense",createdAt:stamp});
+    const current=setInstallmentPlan(appendDebt(categorized,{id:"d",person:"Synthetic",direction:"i_owe",amountMinor:6000,note:"",dueDate:null,createdAt:stamp}),{debtId:"d",count:3,firstDue:"2027-01-31"});
+    const snapshot=JSON.stringify(current);
+    const rows=projectRecurringEntries(current,{...terms,categoryId:"c"},"2027-01-01","2027-03-31");
+    expect(rows.length).toBe(3);
+    expect(rows.every(row=>row.amountMinor===12345 && row.categoryId==="c" && row.templateId==="rent")).toBe(true);
+    expect(()=>projectRecurringEntries(current,{...terms,kind:"income",categoryId:"c"},"2027-01-01","2027-03-31")).toThrow();
+    expect(JSON.stringify(current)).toBe(snapshot);
+    expect(current.entries).toEqual([]);
+    expect(ledgerBalances(current)).toEqual(ledgerBalances(base));
+  });
+});
