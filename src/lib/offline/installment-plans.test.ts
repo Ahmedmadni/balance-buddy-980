@@ -60,4 +60,23 @@ describe("v5 optional installment terms",()=>{
     expect(()=>removeDebt(removed,"d")).toThrow();
     expect(()=>projectSavedInstallments(removed,"d","2027-02-01")).toThrow();
   });
+  test("editing paid plan dates and count reallocates payments without altering financial records",()=>{
+    const original=appendDebtSettlement(setInstallmentPlan(source(),plan),pay);
+    const snapshot=JSON.stringify(original);
+    const edited=setInstallmentPlan(original,{...plan,count:5,firstDue:"2027-02-28"});
+    const rows=projectSavedInstallments(edited,"d","2027-03-01");
+    expect(rows.map(p=>p.dueDate)).toEqual(["2027-02-28","2027-03-28","2027-04-28","2027-05-28","2027-06-28"]);
+    expect(rows.map(p=>p.amountMinor)).toEqual([2001,2000,2000,2000,2000]);
+    expect(rows.map(p=>p.paidMinor)).toEqual([2001,499,0,0,0]);
+    expect(rows.reduce((sum,p)=>sum+p.remainingMinor,0)).toBe(debtOutstandingMinor(original,"d"));
+    expect(edited.debts).toEqual(original.debts);
+    expect(edited.settlements).toEqual(original.settlements);
+    expect(ledgerBalances(edited)).toEqual(ledgerBalances(original));
+    expect(()=>setInstallmentPlan(edited,{...plan,count:601})).toThrow();
+    expect(JSON.stringify(original)).toBe(snapshot);
+    const removed=removeInstallmentPlan(edited,"d");
+    expect(removed.debts).toEqual(original.debts);
+    expect(removed.settlements).toEqual(original.settlements);
+    expect(ledgerBalances(removed)).toEqual(ledgerBalances(original));
+  });
 });
