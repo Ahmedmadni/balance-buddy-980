@@ -23,7 +23,8 @@ describe("recurring occurrence identity", () => {
 
   test("fails closed on malformed identity inputs", () => {
     expect(() => recurringOccurrenceKey({templateId:"",date:"2027-01-31",walletId:"w",kind:"expense",amountMinor:1})).toThrow();
-    expect(() => recurringOccurrenceKey({templateId:"x",date:"2027-02-30",walletId:"w",kind:"expense",amountMinor:1})).not.toThrow();
+    expect(() => recurringOccurrenceKey({templateId:"x",date:"2027-02-30",walletId:"w",kind:"expense",amountMinor:1})).toThrow();
     expect(() => recurringOccurrenceKey({templateId:"x",date:"2027-01-31",walletId:"w",kind:"expense",amountMinor:0})).toThrow();
+    expect(() => recurringOccurrenceKey({templateId:"x",date:"2028-02-29",walletId:"w",kind:"expense",amountMinor:1})).not.toThrow();
   });
 });
