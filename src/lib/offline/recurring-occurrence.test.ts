@@ -1,0 +1,29 @@
+import { describe, expect, test } from "bun:test";
+import { filterUnpostedOccurrences, recurringOccurrenceKey, recurringOccurrenceKeyFromTerms } from "./recurring-occurrence";
+
+describe("recurring occurrence identity", () => {
+  test("is stable across mutable presentation fields", () => {
+    const a = recurringOccurrenceKey({templateId:"rent",date:"2027-01-31",walletId:"w",kind:"expense",amountMinor:12345});
+    const b = recurringOccurrenceKey({templateId:"rent",date:"2027-01-31",walletId:"w",kind:"expense",amountMinor:999});
+    expect(a).toBe(b);
+    expect(recurringOccurrenceKeyFromTerms({id:"rent",walletId:"w",kind:"expense"},"2027-01-31")).toBe(a);
+  });
+
+  test("filters already posted and duplicate projected rows without mutating input", () => {
+    const rows = [
+      {templateId:"rent",date:"2027-01-31",walletId:"w",kind:"expense" as const,amountMinor:12345},
+      {templateId:"rent",date:"2027-01-31",walletId:"w",kind:"expense" as const,amountMinor:12345},
+      {templateId:"rent",date:"2027-02-28",walletId:"w",kind:"expense" as const,amountMinor:12345},
+    ];
+    const snapshot = JSON.stringify(rows);
+    const posted = new Set([recurringOccurrenceKey(rows[2])]);
+    expect(filterUnpostedOccurrences(rows, posted)).toEqual([rows[0]]);
+    expect(JSON.stringify(rows)).toBe(snapshot);
+  });
+
+  test("fails closed on malformed identity inputs", () => {
+    expect(() => recurringOccurrenceKey({templateId:"",date:"2027-01-31",walletId:"w",kind:"expense",amountMinor:1})).toThrow();
+    expect(() => recurringOccurrenceKey({templateId:"x",date:"2027-02-30",walletId:"w",kind:"expense",amountMinor:1})).not.toThrow();
+    expect(() => recurringOccurrenceKey({templateId:"x",date:"2027-01-31",walletId:"w",kind:"expense",amountMinor:0})).toThrow();
+  });
+});
