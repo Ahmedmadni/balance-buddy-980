@@ -86,4 +86,9 @@ describe("recurring occurrence identity", () => {
     expect(() => recurringOccurrenceKeyFromTerms({ id: "x", walletId: " ", kind: "income" }, "2027-05-01")).toThrow();
     expect(() => recurringOccurrenceKeyFromTerms({ id: "x", walletId: "w", kind: "transfer" as any }, "2027-05-01")).toThrow();
   });
+  test("escapes reserved separators in stable identifiers", () => {
+    const a = recurringOccurrenceKey({ templateId: "a|b", date: "2027-06-01", walletId: "w", kind: "income", amountMinor: 1 });
+    const b = recurringOccurrenceKey({ templateId: "a", date: "2027-06-01", walletId: "b|w", kind: "income", amountMinor: 1 });
+    expect(a).not.toBe(b);
+  });
 });
