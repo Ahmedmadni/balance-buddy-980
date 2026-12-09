@@ -79,4 +79,11 @@ describe("recurring occurrence identity", () => {
     });
     expect(spaced).toBe(normalized);
   });
+
+
+  test("fails closed when deriving an occurrence key from invalid terms", () => {
+    expect(() => recurringOccurrenceKeyFromTerms({ id: " ", walletId: "w", kind: "income" }, "2027-05-01")).toThrow();
+    expect(() => recurringOccurrenceKeyFromTerms({ id: "x", walletId: " ", kind: "income" }, "2027-05-01")).toThrow();
+    expect(() => recurringOccurrenceKeyFromTerms({ id: "x", walletId: "w", kind: "transfer" as any }, "2027-05-01")).toThrow();
+  });
 });
