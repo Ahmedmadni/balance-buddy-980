@@ -62,7 +62,7 @@ describe("recurring occurrence identity", () => {
     })).not.toThrow();
   });
 
-  test("canonicalizes surrounding whitespace in stable identifiers", () => {
+  test("fails closed when filtering contains a malformed projected row", () => {    const valid = {templateId:"rent",date:"2027-04-30",walletId:"w",kind:"expense" as const,amountMinor:1};    const malformed = {templateId:"",date:"2027-04-30",walletId:"w",kind:"expense" as const,amountMinor:1};    expect(() => filterUnpostedOccurrences([valid, malformed], new Set())).toThrow();  });  test("canonicalizes surrounding whitespace in stable identifiers", () => {
     const spaced = recurringOccurrenceKey({
       templateId:"  rent  ",
       date:"2027-01-31",
