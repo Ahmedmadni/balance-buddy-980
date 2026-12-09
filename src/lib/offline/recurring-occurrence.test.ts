@@ -91,4 +91,13 @@ describe("recurring occurrence identity", () => {
     const b = recurringOccurrenceKey({ templateId: "a", date: "2027-06-01", walletId: "b|w", kind: "income", amountMinor: 1 });
     expect(a).not.toBe(b);
   });
+
+  test("filters posted rows using the escaped identity without collisions", () => {
+    const rows = [
+      {templateId:"a|b",date:"2027-07-01",walletId:"w",kind:"income" as const,amountMinor:1},
+      {templateId:"a",date:"2027-07-01",walletId:"b|w",kind:"income" as const,amountMinor:1},
+    ];
+    const posted = new Set([recurringOccurrenceKey(rows[0])]);
+    expect(filterUnpostedOccurrences(rows, posted)).toEqual([rows[1]]);
+  });
 });
