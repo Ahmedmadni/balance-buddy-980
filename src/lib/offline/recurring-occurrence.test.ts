@@ -28,6 +28,23 @@ describe("recurring occurrence identity", () => {
     expect(() => recurringOccurrenceKey({templateId:"x",date:"2028-02-29",walletId:"w",kind:"expense",amountMinor:1})).not.toThrow();
   });
 
+  test("rejects blank identifiers and unknown kinds after trimming", () => {
+    expect(() => recurringOccurrenceKey({
+      templateId:"  ",
+      date:"2027-03-01",
+      walletId:"w",
+      kind:"income",
+      amountMinor:1,
+    })).toThrow();
+    expect(() => recurringOccurrenceKey({
+      templateId:"x",
+      date:"2027-03-01",
+      walletId:"w",
+      kind:"transfer" as any,
+      amountMinor:1,
+    })).toThrow();
+  });
+
   test("rejects unsafe monetary integers while preserving valid boundary values", () => {
     expect(() => recurringOccurrenceKey({
       templateId:"x",
