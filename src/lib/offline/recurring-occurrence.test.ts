@@ -61,4 +61,22 @@ describe("recurring occurrence identity", () => {
       amountMinor:Number.MAX_SAFE_INTEGER,
     })).not.toThrow();
   });
+
+  test("canonicalizes surrounding whitespace in stable identifiers", () => {
+    const spaced = recurringOccurrenceKey({
+      templateId:"  rent  ",
+      date:"2027-01-31",
+      walletId:"  w  ",
+      kind:"expense",
+      amountMinor:1,
+    });
+    const normalized = recurringOccurrenceKey({
+      templateId:"rent",
+      date:"2027-01-31",
+      walletId:"w",
+      kind:"expense",
+      amountMinor:1,
+    });
+    expect(spaced).toBe(normalized);
+  });
 });
