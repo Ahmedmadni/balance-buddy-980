@@ -28,7 +28,8 @@ export function recurringOccurrenceKey(row: RecurringOccurrence): string {
       row.amountMinor < 1 || (row.kind !== "income" && row.kind !== "expense")) {
     throw new Error("معرّف الاستحقاق الدوري غير صالح.");
   }
-  return ["rasd-recurring-v1", row.templateId.trim(), row.date, row.walletId.trim(), row.kind].join("|");
+  const encode = (value: string) => encodeURIComponent(value.trim());
+  return ["rasd-recurring-v1", encode(row.templateId), row.date, encode(row.walletId), row.kind].join("|");
 }
 
 export function recurringOccurrenceKeyFromTerms(
