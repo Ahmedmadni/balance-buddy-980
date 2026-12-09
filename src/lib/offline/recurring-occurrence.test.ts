@@ -27,4 +27,21 @@ describe("recurring occurrence identity", () => {
     expect(() => recurringOccurrenceKey({templateId:"x",date:"2027-01-31",walletId:"w",kind:"expense",amountMinor:0})).toThrow();
     expect(() => recurringOccurrenceKey({templateId:"x",date:"2028-02-29",walletId:"w",kind:"expense",amountMinor:1})).not.toThrow();
   });
+
+  test("rejects unsafe monetary integers while preserving valid boundary values", () => {
+    expect(() => recurringOccurrenceKey({
+      templateId:"x",
+      date:"2027-03-01",
+      walletId:"w",
+      kind:"income",
+      amountMinor:Number.MAX_SAFE_INTEGER + 1,
+    })).toThrow();
+    expect(() => recurringOccurrenceKey({
+      templateId:"x",
+      date:"2027-03-01",
+      walletId:"w",
+      kind:"income",
+      amountMinor:Number.MAX_SAFE_INTEGER,
+    })).not.toThrow();
+  });
 });
