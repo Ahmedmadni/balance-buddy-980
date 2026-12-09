@@ -100,4 +100,18 @@ describe("recurring occurrence identity", () => {
     const posted = new Set([recurringOccurrenceKey(rows[0])]);
     expect(filterUnpostedOccurrences(rows, posted)).toEqual([rows[1]]);
   });
+
+  test("is deterministic across repeated filtering without mutating the posted set", () => {
+    const rows = [
+      {templateId:"rent",date:"2027-08-31",walletId:"w",kind:"expense" as const,amountMinor:1},
+      {templateId:"rent",date:"2027-09-30",walletId:"w",kind:"expense" as const,amountMinor:1},
+    ];
+    const posted = new Set([recurringOccurrenceKey(rows[0])]);
+    const before = [...posted];
+    const first = filterUnpostedOccurrences(rows, posted);
+    const second = filterUnpostedOccurrences(rows, posted);
+    expect(first).toEqual([rows[1]]);
+    expect(second).toEqual(first);
+    expect([...posted]).toEqual(before);
+  });
 });
