@@ -114,4 +114,35 @@ describe("recurring occurrence identity", () => {
     expect(second).toEqual(first);
     expect([...posted]).toEqual(before);
   });
+  test("prevents a second posting when a concurrent refresh observes a committed occurrence", () => {
+    const row = {templateId:"rent",date:"2027-10-31",walletId:"w",kind:"expense" as const,amountMinor:12345};
+    const key = recurringOccurrenceKey(row);
+    const posted = new Set<string>();
+    const first = filterUnpostedOccurrences([row], posted);
+    expect(first).toEqual([row]);
+
+    // Another tab or a completed write has committed before the caller posts its preview.
+    posted.add(key);
+    expect(filterUnpostedOccurrences(first, posted)).toEqual([]);
+    expect(filterUnpostedOccurrences([row], posted)).toEqual([]);
+    expect(first).toEqual([row]);
+  });
+
+  test("distinguishes occurrences across wallets, directions and dates", () => {
+    const row = {templateId:"rent",date:"2027-11-30",walletId:"w",kind:"expense" as const,amountMinor:100};
+    const rows = [
+      row,
+      {...row,walletId:"other"},
+      {...row,kind:"income" as const},
+      {...row,date:"2027-12-30"},
+    ];
+    expect(new Set(rows.map(recurringOccurrenceKey)).size).toBe(rows.length);
+    expect(filterUnpostedOccurrences(rows, new Set([recurringOccurrenceKey(row)]))).toEqual(rows.slice(1));
+  });
+
+  test("rejects malformed rows even when posted keys contain that row", () => {
+    const malformed = {templateId:" ",date:"2027-12-31",walletId:"w",kind:"expense" as const,amountMinor:1};
+    expect(() => filterUnpostedOccurrences([malformed], new Set(["anything"]))).toThrow();
+  });
+
 });
