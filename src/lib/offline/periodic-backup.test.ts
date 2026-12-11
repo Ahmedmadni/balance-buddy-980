@@ -65,3 +65,17 @@ describe("periodic encrypted backup reference policy", () => {
     } finally { created.keyBytes.fill(0); }
   },120000);
 });
+  test("does not accept a readback until the destination returns the exact encrypted envelope", async () => {
+    const created = await createVault("Periodic-backup-readback-guard-123!");
+    const raw = JSON.stringify(created.file);
+    const slots: Record<VaultFileName,string|null> = {primary:raw,pending:null,previous:null};
+    const vault: VaultFiles = { read: async name => slots[name],
+      write: async () => {throw new Error("vault write");}, remove: async () => {throw new Error("vault remove");} };
+    let writes = 0;
+    await expect(runPeriodicBackup(enabled,now,vault,{writeNewAndReadBack:async()=>{writes++; return raw + "tampered";}},()=>true)).rejects.toThrow("لم يتطابق الملف المكتوب");
+    expect(writes).toBe(1);
+    expect(slots.primary).toBe(raw);
+    expect(slots.pending).toBeNull();
+    created.keyBytes.fill(0);
+  });
+
