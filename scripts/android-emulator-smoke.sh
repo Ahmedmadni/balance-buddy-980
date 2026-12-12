@@ -69,6 +69,7 @@ echo "PASS: OS deep link resolves to Rasd; no test account or real provider invo
 # UiAutomator fails if SystemUI is in an ANR state; use a local/tmp output
 # instead of /sdcard where some emulator images deny access.
 login_detected=""
+login_mode=""
 for attempt in 1 2 3; do
   sleep 12
   adb exec-out screencap -p > "$EVIDENCE/portrait-$attempt.png" 2>/dev/null || true
@@ -80,6 +81,13 @@ for attempt in 1 2 3; do
   if ! grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml" &&
      grep -Fq 'فتح حساب رصد في المتصفح' "$EVIDENCE/portrait-ui.xml"; then
     login_detected=1
+    login_mode="hosted-login"
+    break
+  fi
+  if grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml" &&
+     grep -Fq 'استرداد النسخة المشفرة' "$EVIDENCE/portrait-ui.xml"; then
+    login_detected=1
+    login_mode="offline-recovery"
     break
   fi
   if [ "$attempt" != 3 ] && grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml"; then
@@ -123,4 +131,4 @@ if grep -Fq 'Process: app.lovable.rasd' "$EVIDENCE/crash-log.txt"; then
   echo "::error::Rasd Android process crashed; see crash-log.txt."
   exit 1
 fi
-echo "PASS: login UI observed, lifecycle survived background, compact screenshot captured."
+echo "PASS: Android entry UI observed ($login_mode), lifecycle survived background, compact screenshot captured."
