@@ -27,3 +27,14 @@ describe("local decrypted result lifetime", () => {
     expect(Array.from(value.keyBytes)).toEqual(Array(32).fill(173));
   });
 });
+
+
+test("zeros only the stale decrypted result, never an unrelated owner buffer", () => {
+  let current = true;
+  const ownerKey = new Uint8Array(32).fill(91);
+  const stale = { keyBytes: new Uint8Array(32).fill(173) };
+  current = false;
+  expect(() => requireCurrentDecryption(stale, () => current, "stale")).toThrow("stale");
+  expect(Array.from(stale.keyBytes)).toEqual(Array(32).fill(0));
+  expect(Array.from(ownerKey)).toEqual(Array(32).fill(91));
+});
