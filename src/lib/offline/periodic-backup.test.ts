@@ -79,3 +79,28 @@ describe("periodic encrypted backup reference policy", () => {
     created.keyBytes.fill(0);
   });
 
+test("reference transaction never invents persisted attempt or success state", async () => {
+  const created = await createVault("Periodic-backup-state-integrity-123!");
+  const raw = JSON.stringify(created.file);
+  const slots: Record<VaultFileName,string|null> = {primary:raw,pending:null,previous:null};
+  const vault: VaultFiles = {
+    read: async name => slots[name],
+    write: async () => { throw new Error("vault write"); },
+    remove: async () => { throw new Error("vault remove"); },
+  };
+  const policyBefore = JSON.stringify(enabled);
+  const result = await runPeriodicBackup(
+    enabled,
+    now,
+    vault,
+    { writeNewAndReadBack: async (_name, data) => data },
+    () => true,
+  );
+  expect(result.status).toBe("verified");
+  expect(JSON.stringify(enabled)).toBe(policyBefore);
+  expect(enabled.lastAttemptAt).toBeNull();
+  expect(enabled.lastVerifiedAt).toBeNull();
+  expect(slots.primary).toBe(raw);
+  created.keyBytes.fill(0);
+});
+
