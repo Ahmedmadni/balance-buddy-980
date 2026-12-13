@@ -38,3 +38,25 @@ test("zeros only the stale decrypted result, never an unrelated owner buffer", (
   expect(Array.from(stale.keyBytes)).toEqual(Array(32).fill(0));
   expect(Array.from(ownerKey)).toEqual(Array(32).fill(91));
 });
+
+
+test("rejects an old decryption after re-unlock while preserving the new session result", async () => {
+  let epoch = 0;
+  const oldEpoch = epoch;
+  const old = { keyBytes: new Uint8Array(32).fill(173) };
+  let finish!: (value: typeof old) => void;
+  const pending = new Promise<typeof old>(resolve => { finish = resolve; });
+  const adoption = pending.then(value => {
+    requireCurrentDecryption(value, () => epoch === oldEpoch, "stale");
+    return value;
+  });
+  epoch++;
+  epoch++;
+  const newEpoch = epoch;
+  const fresh = { keyBytes: new Uint8Array(32).fill(91) };
+  requireCurrentDecryption(fresh, () => epoch === newEpoch, "stale");
+  finish(old);
+  await expect(adoption).rejects.toThrow("stale");
+  expect(Array.from(old.keyBytes)).toEqual(Array(32).fill(0));
+  expect(Array.from(fresh.keyBytes)).toEqual(Array(32).fill(91));
+});
