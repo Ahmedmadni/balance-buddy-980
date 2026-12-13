@@ -45,7 +45,19 @@ describe("recurring occurrence identity", () => {
     })).toThrow();
   });
 
-  test("rejects non-finite monetary values", () => {\n    for (const amountMinor of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {\n      expect(() => recurringOccurrenceKey({\n        templateId:"x",\n        date:"2027-03-01",\n        walletId:"w",\n        kind:"income",\n        amountMinor,\n      })).toThrow();\n    }\n  });\n\n  test("rejects unsafe monetary integers while preserving valid boundary values", () => {
+  test("rejects non-finite monetary values", () => {
+    for (const amountMinor of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(() => recurringOccurrenceKey({
+        templateId:"x",
+        date:"2027-03-01",
+        walletId:"w",
+        kind:"income",
+        amountMinor,
+      })).toThrow();
+    }
+  });
+
+  test("rejects unsafe monetary integers while preserving valid boundary values", () => {
     expect(() => recurringOccurrenceKey({
       templateId:"x",
       date:"2027-03-01",
@@ -62,7 +74,13 @@ describe("recurring occurrence identity", () => {
     })).not.toThrow();
   });
 
-  test("fails closed when filtering contains a malformed projected row", () => {    const valid = {templateId:"rent",date:"2027-04-30",walletId:"w",kind:"expense" as const,amountMinor:1};    const malformed = {templateId:"",date:"2027-04-30",walletId:"w",kind:"expense" as const,amountMinor:1};    expect(() => filterUnpostedOccurrences([valid, malformed], new Set())).toThrow();  });  test("canonicalizes surrounding whitespace in stable identifiers", () => {
+  test("fails closed when filtering contains a malformed projected row", () => {
+    const valid = {templateId:"rent",date:"2027-04-30",walletId:"w",kind:"expense" as const,amountMinor:1};
+    const malformed = {templateId:"",date:"2027-04-30",walletId:"w",kind:"expense" as const,amountMinor:1};
+    expect(() => filterUnpostedOccurrences([valid, malformed], new Set())).toThrow();
+  });
+
+  test("canonicalizes surrounding whitespace in stable identifiers", () => {
     const spaced = recurringOccurrenceKey({
       templateId:"  rent  ",
       date:"2027-01-31",
