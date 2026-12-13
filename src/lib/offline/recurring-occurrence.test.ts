@@ -45,7 +45,7 @@ describe("recurring occurrence identity", () => {
     })).toThrow();
   });
 
-  test("rejects unsafe monetary integers while preserving valid boundary values", () => {
+  test("rejects non-finite monetary values", () => {\n    for (const amountMinor of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {\n      expect(() => recurringOccurrenceKey({\n        templateId:"x",\n        date:"2027-03-01",\n        walletId:"w",\n        kind:"income",\n        amountMinor,\n      })).toThrow();\n    }\n  });\n\n  test("rejects unsafe monetary integers while preserving valid boundary values", () => {
     expect(() => recurringOccurrenceKey({
       templateId:"x",
       date:"2027-03-01",
