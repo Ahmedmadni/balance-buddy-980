@@ -17,7 +17,7 @@ final class RasdPeriodicBackupSchedule {
     }
 
     static long flexMillis(String interval) {
-        return "weekly".equals(interval) ? DAY : HOUR;
+        return periodMillis(interval) == WEEK ? DAY : HOUR;
     }
 
     private RasdPeriodicBackupSchedule() {}

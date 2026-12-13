@@ -17,6 +17,12 @@ public final class RasdPeriodicBackupScheduleTest {
         try { RasdPeriodicBackupSchedule.periodMillis("hourly"); }
         catch (IllegalArgumentException expected) { rejected = true; }
         expect(rejected);
-        System.out.println("PASS: Android daily/weekly persisted schedule specification 9/9");
+        for (String invalid : new String[] { null, "", "hourly" }) {
+            rejected = false;
+            try { RasdPeriodicBackupSchedule.flexMillis(invalid); }
+            catch (IllegalArgumentException expected) { rejected = true; }
+            expect(rejected);
+        }
+        System.out.println("PASS: Android daily/weekly persisted schedule specification 12/12");
     }
 }
