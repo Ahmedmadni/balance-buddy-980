@@ -1,3 +1,4 @@
+import { projectInvestmentRegister, type InvestmentRegister } from "./investment-register";
 import { validateInstallmentTerms } from "./installment-terms";
 
 /**
@@ -26,11 +27,12 @@ type LedgerRecords = {
 /** Old vaults remain readable. A new schema prevents older clients from
  * silently ignoring transfers and displaying incorrect wallet balances. */
 export type LocalLedger = LedgerRecords & (
-  { schema: "rasd-ledger-v1"; transfers?: never; categories?: never; settlements?: never; installmentPlans?: never } |
-  { schema: "rasd-ledger-v2"; transfers: LocalTransfer[]; categories?: never; settlements?: never; installmentPlans?: never } |
-  { schema: "rasd-ledger-v3"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements?: never; installmentPlans?: never } |
-  { schema: "rasd-ledger-v4"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements: LocalDebtSettlement[]; installmentPlans?: never } |
-  { schema: "rasd-ledger-v5"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements: LocalDebtSettlement[]; installmentPlans: LocalInstallmentPlan[] }
+  { schema: "rasd-ledger-v1"; transfers?: never; categories?: never; settlements?: never; installmentPlans?: never; investments?: never } |
+  { schema: "rasd-ledger-v2"; transfers: LocalTransfer[]; categories?: never; settlements?: never; installmentPlans?: never; investments?: never } |
+  { schema: "rasd-ledger-v3"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements?: never; installmentPlans?: never; investments?: never } |
+  { schema: "rasd-ledger-v4"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements: LocalDebtSettlement[]; installmentPlans?: never; investments?: never } |
+  { schema: "rasd-ledger-v5"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements: LocalDebtSettlement[]; installmentPlans: LocalInstallmentPlan[]; investments?: never } |
+  { schema: "rasd-ledger-v6"; transfers: LocalTransfer[]; categories: LocalCategory[]; settlements: LocalDebtSettlement[]; installmentPlans: LocalInstallmentPlan[]; investments: InvestmentRegister }
 );
 export const emptyLedger = (): LocalLedger => ({
   schema: "rasd-ledger-v1", currency: "SAR", wallets: [], entries: [], debts: [],
@@ -44,15 +46,17 @@ const required = (v: unknown, max = 180) =>
 const isoDate = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 export function validateLedger(input: unknown): LocalLedger {
-  if (!isRecord(input) || !["rasd-ledger-v1", "rasd-ledger-v2", "rasd-ledger-v3", "rasd-ledger-v4", "rasd-ledger-v5"].includes(input.schema as string) ||
+  if (!isRecord(input) || !["rasd-ledger-v1", "rasd-ledger-v2", "rasd-ledger-v3", "rasd-ledger-v4", "rasd-ledger-v5","rasd-ledger-v6"].includes(input.schema as string) ||
       (input.schema === "rasd-ledger-v1" && "transfers" in input) ||
       (input.schema !== "rasd-ledger-v1" && (!Array.isArray(input.transfers) || input.transfers.length > 200000)) ||
-      (!["rasd-ledger-v3","rasd-ledger-v4","rasd-ledger-v5"].includes(input.schema as string) && "categories" in input) ||
-      (["rasd-ledger-v3","rasd-ledger-v4","rasd-ledger-v5"].includes(input.schema as string) && (!Array.isArray(input.categories) || input.categories.length > 10000)) ||
-      (input.schema !== "rasd-ledger-v4" && input.schema !== "rasd-ledger-v5" && "settlements" in input) ||
-      ((input.schema === "rasd-ledger-v4" || input.schema === "rasd-ledger-v5") && (!Array.isArray(input.settlements) || input.settlements.length > 200000)) ||
-      (input.schema !== "rasd-ledger-v5" && "installmentPlans" in input) ||
-      (input.schema === "rasd-ledger-v5" && (!Array.isArray(input.installmentPlans) || input.installmentPlans.length > 200000)) ||
+      (!["rasd-ledger-v3","rasd-ledger-v4","rasd-ledger-v5","rasd-ledger-v6"].includes(input.schema as string) && "categories" in input) ||
+      (["rasd-ledger-v3","rasd-ledger-v4","rasd-ledger-v5","rasd-ledger-v6"].includes(input.schema as string) && (!Array.isArray(input.categories) || input.categories.length > 10000)) ||
+      (input.schema !== "rasd-ledger-v4" && (input.schema !== "rasd-ledger-v5" && input.schema !== "rasd-ledger-v6") && "settlements" in input) ||
+      ((input.schema === "rasd-ledger-v4" || (input.schema === "rasd-ledger-v5" || input.schema === "rasd-ledger-v6")) && (!Array.isArray(input.settlements) || input.settlements.length > 200000)) ||
+      ((input.schema !== "rasd-ledger-v5" && input.schema !== "rasd-ledger-v6") && "installmentPlans" in input) ||
+      ((input.schema === "rasd-ledger-v5" || input.schema === "rasd-ledger-v6") && (!Array.isArray(input.installmentPlans) || input.installmentPlans.length > 200000)) ||
+      (input.schema !== "rasd-ledger-v6" && "investments" in input) ||
+      (input.schema === "rasd-ledger-v6" && (!isRecord(input.investments) || !Array.isArray(input.investments.instruments) || !Array.isArray(input.investments.postings) || input.investments.instruments.length > 10000 || input.investments.postings.length > 200000)) ||
       input.currency !== "SAR" || !Array.isArray(input.wallets) ||
       !Array.isArray(input.entries) || !Array.isArray(input.debts) ||
       input.wallets.length > 10000 || input.entries.length > 200000 ||
@@ -65,7 +69,7 @@ export function validateLedger(input: unknown): LocalLedger {
     ids.add(w.id as string); walletIds.add(w.id as string);
   }
   const categoryKinds = new Map<string, LocalEntry["kind"]>();
-  if (input.schema === "rasd-ledger-v3" || (input.schema === "rasd-ledger-v4" || input.schema === "rasd-ledger-v5")) {
+  if (input.schema === "rasd-ledger-v3" || (input.schema === "rasd-ledger-v4" || (input.schema === "rasd-ledger-v5" || input.schema === "rasd-ledger-v6"))) {
     const names = new Set<string>();
     for (const c of input.categories as unknown[]) {
       if (!isRecord(c) || !required(c.id, 80) || ids.has(c.id as string) ||
@@ -83,7 +87,7 @@ export function validateLedger(input: unknown): LocalLedger {
         !minor(e.amountMinor) || e.amountMinor === 0 ||
         typeof e.note !== "string" || e.note.length > 400 ||
         !isoDate(e.date) || !required(e.createdAt, 40) ||
-        ("categoryId" in e && (!["rasd-ledger-v3","rasd-ledger-v4","rasd-ledger-v5"].includes(input.schema as string) ||
+        ("categoryId" in e && (!["rasd-ledger-v3","rasd-ledger-v4","rasd-ledger-v5","rasd-ledger-v6"].includes(input.schema as string) ||
           typeof e.categoryId !== "string" || categoryKinds.get(e.categoryId) !== e.kind)))
       throw new Error("عملية مالية غير سليمة أو مرتبطة بمحفظة غير موجودة.");
     ids.add(e.id as string);
@@ -99,7 +103,7 @@ export function validateLedger(input: unknown): LocalLedger {
       throw new Error("سجل دين غير سليم.");
     ids.add(d.id as string); debtAmounts.set(d.id as string, BigInt(d.amountMinor as number));
   }
-  if (input.schema === "rasd-ledger-v5") {
+  if ((input.schema === "rasd-ledger-v5" || input.schema === "rasd-ledger-v6")) {
     const planned = new Set<string>();
     for (const plan of input.installmentPlans as unknown[]) {
       if (!isRecord(plan) || Object.keys(plan).length !== 3 || typeof plan.debtId !== "string" ||
@@ -120,7 +124,7 @@ export function validateLedger(input: unknown): LocalLedger {
         throw new Error("بيانات تحويل غير سليمة.");
       ids.add(t.id as string);
     }
-    if ((input.schema === "rasd-ledger-v4" || input.schema === "rasd-ledger-v5")) {
+    if ((input.schema === "rasd-ledger-v4" || (input.schema === "rasd-ledger-v5" || input.schema === "rasd-ledger-v6"))) {
       const values = input.settlements as LocalDebtSettlement[];
       const byId = new Map<string,LocalDebtSettlement>();
       const indices = new Map<string,number>();
@@ -152,9 +156,17 @@ export function validateLedger(input: unknown): LocalLedger {
         if (total > debtAmounts.get(debtId)!) throw new Error("قيمة التسويات تتجاوز أصل الدين.");
       }
     }
+    if (input.schema === "rasd-ledger-v6") {
+      const register = input.investments as unknown as InvestmentRegister;
+      projectInvestmentRegister(register, [...walletIds]);
+      for (const record of [...register.instruments, ...register.postings]) {
+        if (ids.has(record.id)) throw new Error("معرف استثماري مكرر.");
+        ids.add(record.id);
+      }
+    }
     // Fail closed on unrepresentable balances before saving or unlocking v2.
     exactBalances(input as unknown as LocalLedger);
-    if ((input.schema === "rasd-ledger-v4" || input.schema === "rasd-ledger-v5")) debtTotals(input as unknown as LocalLedger);
+    if ((input.schema === "rasd-ledger-v4" || (input.schema === "rasd-ledger-v5" || input.schema === "rasd-ledger-v6"))) debtTotals(input as unknown as LocalLedger);
   }
   return input as unknown as LocalLedger;
 }
@@ -196,7 +208,7 @@ function exactBalances(ledger: LocalLedger) {
     balances.set(t.fromWalletId, balances.get(t.fromWalletId)! - amount);
     balances.set(t.toWalletId, balances.get(t.toWalletId)! + amount);
   }
-  if ((ledger.schema === "rasd-ledger-v4" || ledger.schema === "rasd-ledger-v5")) {
+  if ((ledger.schema === "rasd-ledger-v4" || (ledger.schema === "rasd-ledger-v5" || ledger.schema === "rasd-ledger-v6"))) {
     const directions = new Map(ledger.debts.map(d=>[d.id,d.direction]));
     // Include original and reversal as equal opposite cash effects.
     for (const payment of ledger.settlements) {
@@ -204,6 +216,10 @@ function exactBalances(ledger: LocalLedger) {
       const sign = directions.get(payment.debtId) === "owed_to_me" ? 1n : -1n;
       balances.set(payment.walletId, balances.get(payment.walletId)! + sign*(payment.reversesId?-amount:amount));
     }
+  }
+  if (ledger.schema === "rasd-ledger-v6") {
+    for (const [id, delta] of projectInvestmentRegister(ledger.investments, [...balances.keys()]).walletDeltaMinor)
+      balances.set(id, balances.get(id)! + BigInt(delta));
   }
   let total = 0n;
   const walletMinor = new Map<string, number>();
@@ -285,7 +301,7 @@ export function removeEntry(ledger: LocalLedger, id: string): LocalLedger {
 export function appendCategory(ledger: LocalLedger, category: LocalCategory): LocalLedger {
   const current = validateLedger(ledger);
   const before = ledgerBalances(current);
-  const next = validateLedger({...current, schema: current.schema === "rasd-ledger-v5" || current.schema === "rasd-ledger-v4" ? current.schema : "rasd-ledger-v3", transfers: current.transfers ?? [],
+  const next = validateLedger({...current, schema: (current.schema === "rasd-ledger-v5" || current.schema === "rasd-ledger-v6") || current.schema === "rasd-ledger-v4" ? current.schema : "rasd-ledger-v3", transfers: current.transfers ?? [],
     categories: [...(current.categories ?? []), {...category}]});
   const after = ledgerBalances(next);
   if (before.totalMinor !== after.totalMinor || [...after.walletMinor].some(([id,n]) => before.walletMinor.get(id) !== n))
@@ -293,18 +309,18 @@ export function appendCategory(ledger: LocalLedger, category: LocalCategory): Lo
   return next;
 }
 export function renameCategory(ledger: LocalLedger, id: string, name: string): LocalLedger {
-  if ((ledger.schema !== "rasd-ledger-v3" && ledger.schema !== "rasd-ledger-v4" && ledger.schema !== "rasd-ledger-v5") || !ledger.categories.some(c => c.id === id))
+  if ((ledger.schema !== "rasd-ledger-v3" && ledger.schema !== "rasd-ledger-v4" && (ledger.schema !== "rasd-ledger-v5" && ledger.schema !== "rasd-ledger-v6")) || !ledger.categories.some(c => c.id === id))
     throw new Error("التصنيف غير موجود.");
   return validateLedger({...ledger, categories: ledger.categories.map(c => c.id === id ? {...c,name} : c)});
 }
 export function removeCategory(ledger: LocalLedger, id: string): LocalLedger {
-  if ((ledger.schema !== "rasd-ledger-v3" && ledger.schema !== "rasd-ledger-v4" && ledger.schema !== "rasd-ledger-v5") || !ledger.categories.some(c => c.id === id))
+  if ((ledger.schema !== "rasd-ledger-v3" && ledger.schema !== "rasd-ledger-v4" && (ledger.schema !== "rasd-ledger-v5" && ledger.schema !== "rasd-ledger-v6")) || !ledger.categories.some(c => c.id === id))
     throw new Error("التصنيف غير موجود.");
   if (ledger.entries.some(e => e.categoryId === id)) throw new Error("التصنيف مرتبط بحركات مالية.");
   return validateLedger({...ledger, categories: ledger.categories.filter(c => c.id !== id)});
 }
 export function assignEntryCategory(ledger: LocalLedger, entryId: string, categoryId: string | null): LocalLedger {
-  if ((ledger.schema !== "rasd-ledger-v3" && ledger.schema !== "rasd-ledger-v4" && ledger.schema !== "rasd-ledger-v5") || !ledger.entries.some(e => e.id === entryId))
+  if ((ledger.schema !== "rasd-ledger-v3" && ledger.schema !== "rasd-ledger-v4" && (ledger.schema !== "rasd-ledger-v5" && ledger.schema !== "rasd-ledger-v6")) || !ledger.entries.some(e => e.id === entryId))
     throw new Error("الحركة المطلوبة غير موجودة أو الخزنة غير مهيأة للتصنيفات.");
   return checkedEntrySnapshot(ledger, ledger.entries.map(e => {
     if (e.id !== entryId) return e;
@@ -336,7 +352,7 @@ export function correctClassifiedEntry(ledger: LocalLedger, entryId: string, cor
  * Settlements require a separate, atomic wallet transaction in a future schema. */
 export function debtTotals(ledger: LocalLedger) {
   const settled = new Map<string,bigint>();
-  if ((ledger.schema === "rasd-ledger-v4" || ledger.schema === "rasd-ledger-v5")) {
+  if ((ledger.schema === "rasd-ledger-v4" || (ledger.schema === "rasd-ledger-v5" || ledger.schema === "rasd-ledger-v6"))) {
     const reversed = new Set(ledger.settlements.filter(p=>p.reversesId).map(p=>p.reversesId!));
     for (const p of ledger.settlements) if (!p.reversesId && !reversed.has(p.id))
       settled.set(p.debtId,(settled.get(p.debtId) ?? 0n)+BigInt(p.amountMinor));
@@ -370,7 +386,7 @@ export function correctDebt(ledger: LocalLedger, id: string, correction: DebtCor
   const original = ledger.debts.find(d=>d.id===id)!;
   if (ledger.installmentPlans?.some(plan=>plan.debtId===id) && (original.amountMinor !== amountMinor || original.direction !== direction))
     throw new Error("أزل خطة الأقساط صراحة قبل تغيير أصل الدين أو اتجاهه.");
-  if ((ledger.schema === "rasd-ledger-v4" || ledger.schema === "rasd-ledger-v5") && ledger.settlements.some(p=>p.debtId===id) &&
+  if ((ledger.schema === "rasd-ledger-v4" || (ledger.schema === "rasd-ledger-v5" || ledger.schema === "rasd-ledger-v6")) && ledger.settlements.some(p=>p.debtId===id) &&
       ledger.debts.find(d=>d.id===id)!.direction !== direction)
     throw new Error("لا يمكن تغيير اتجاه دين له تسويات مسجلة.");
   return checkedDebtSnapshot(ledger, ledger.debts.map(d => d.id === id
@@ -379,7 +395,7 @@ export function correctDebt(ledger: LocalLedger, id: string, correction: DebtCor
 export function removeDebt(ledger: LocalLedger, id: string): LocalLedger {
   if (!ledger.debts.some(d => d.id === id)) throw new Error("الدين المطلوب غير موجود.");
   if (ledger.installmentPlans?.some(plan=>plan.debtId===id)) throw new Error("أزل خطة الأقساط قبل حذف الدين.");
-  if ((ledger.schema === "rasd-ledger-v4" || ledger.schema === "rasd-ledger-v5") && ledger.settlements.some(p=>p.debtId===id))
+  if ((ledger.schema === "rasd-ledger-v4" || (ledger.schema === "rasd-ledger-v5" || ledger.schema === "rasd-ledger-v6")) && ledger.settlements.some(p=>p.debtId===id))
     throw new Error("لا يمكن حذف دين له سجل تسويات؛ احتفظ بسجل التدقيق.");
   return checkedDebtSnapshot(ledger, ledger.debts.filter(d => d.id !== id));
 }
@@ -388,7 +404,7 @@ export function debtOutstandingMinor(ledger: LocalLedger, id: string): number {
   const debt = ledger.debts.find(d=>d.id===id);
   if (!debt) throw new Error("الدين المطلوب غير موجود.");
   let settled = 0n;
-  if ((ledger.schema === "rasd-ledger-v4" || ledger.schema === "rasd-ledger-v5")) {
+  if ((ledger.schema === "rasd-ledger-v4" || (ledger.schema === "rasd-ledger-v5" || ledger.schema === "rasd-ledger-v6"))) {
     const reversed = new Set(ledger.settlements.filter(p=>p.reversesId).map(p=>p.reversesId!));
     settled = ledger.settlements.filter(p=>p.debtId===id && !p.reversesId && !reversed.has(p.id))
       .reduce((n,p)=>n+BigInt(p.amountMinor),0n);
@@ -406,12 +422,12 @@ export function appendDebtSettlement(ledger: LocalLedger, settlement: LocalDebtS
     if (before.totalMinor !== exact.totalMinor || [...exact.walletMinor].some(([id,n])=>before.walletMinor.get(id)!==n))
       throw new Error("تعذر ترقية الخزنة دون تغيير الأرصدة.");
   }
-  return validateLedger({...current, schema:current.schema==="rasd-ledger-v5"?"rasd-ledger-v5":"rasd-ledger-v4", transfers:current.transfers??[],
+  return validateLedger({...current, schema:current.schema==="rasd-ledger-v6" || current.schema==="rasd-ledger-v5"?current.schema:"rasd-ledger-v4", transfers:current.transfers??[],
     categories:current.categories??[], settlements:[...(current.settlements??[]),{...settlement}]});
 }
 export type DebtSettlementReversal = Pick<LocalDebtSettlement, "id" | "date" | "note" | "createdAt">;
 export function reverseDebtSettlement(ledger: LocalLedger, id: string, reversal: DebtSettlementReversal): LocalLedger {
-  if (ledger.schema !== "rasd-ledger-v4" && ledger.schema !== "rasd-ledger-v5") throw new Error("لا توجد تسويات لعكسها.");
+  if (ledger.schema !== "rasd-ledger-v4" && (ledger.schema !== "rasd-ledger-v5" && ledger.schema !== "rasd-ledger-v6")) throw new Error("لا توجد تسويات لعكسها.");
   const original = ledger.settlements.find(p=>p.id===id);
   if (!original || original.reversesId || ledger.settlements.some(p=>p.reversesId===id))
     throw new Error("التسوية غير موجودة أو سبق عكسها.");
@@ -424,7 +440,7 @@ export function reverseDebtSettlement(ledger: LocalLedger, id: string, reversal:
 export function setInstallmentPlan(ledger: LocalLedger, plan: LocalInstallmentPlan): LocalLedger {
   const current = validateLedger(ledger);
   const before = ledgerBalances(current);
-  const next = validateLedger({...current, schema:"rasd-ledger-v5",
+  const next = validateLedger({...current, schema:current.schema === "rasd-ledger-v6" ? current.schema : "rasd-ledger-v5",
     transfers:current.transfers??[], categories:current.categories??[], settlements:current.settlements??[],
     installmentPlans:[...(current.installmentPlans??[]).filter(item=>item.debtId!==plan.debtId), {...plan}]});
   const after = ledgerBalances(next);
@@ -433,7 +449,17 @@ export function setInstallmentPlan(ledger: LocalLedger, plan: LocalInstallmentPl
   return next;
 }
 export function removeInstallmentPlan(ledger: LocalLedger, debtId: string): LocalLedger {
-  if (ledger.schema !== "rasd-ledger-v5" || !ledger.installmentPlans.some(plan=>plan.debtId===debtId))
+  if ((ledger.schema !== "rasd-ledger-v5" && ledger.schema !== "rasd-ledger-v6") || !ledger.installmentPlans.some(plan=>plan.debtId===debtId))
     throw new Error("خطة الأقساط غير موجودة.");
   return validateLedger({...ledger, installmentPlans:ledger.installmentPlans.filter(plan=>plan.debtId!==debtId)});
+}
+
+/** Explicit upgrade; validate the complete register and its cash effects atomically. */
+export function setInvestmentRegister(ledger: LocalLedger, investments: InvestmentRegister): LocalLedger {
+  const current = validateLedger(ledger);
+  const before = ledgerBalances(current);
+  const exact = exactBalances(current);
+  if (before.totalMinor !== exact.totalMinor || [...exact.walletMinor].some(([id,n])=>before.walletMinor.get(id)!==n))
+    throw new Error("تعذر ترقية الخزنة دون تغيير الأرصدة.");
+  return validateLedger({...current, schema:"rasd-ledger-v6", transfers:current.transfers??[], categories:current.categories??[], settlements:current.settlements??[], installmentPlans:current.installmentPlans??[], investments:{instruments:investments.instruments.map(x=>({...x})),postings:investments.postings.map(x=>({...x}))}});
 }
