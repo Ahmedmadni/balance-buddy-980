@@ -30,3 +30,11 @@ test("reject invalid scale and sale without holdings",()=>{
   expect(()=>projectInvestmentRegister({...register,instruments:[{...register.instruments[0],unitScale:3}]},["w1","w2"])).toThrow();
   expect(()=>projectInvestmentRegister({...register,postings:[register.postings[1]]},["w1","w2"])).toThrow();
 });
+
+test("manual valuation changes unrealized result but never wallet cash",()=>{
+  const valued={...register,instruments:[{...register.instruments[0],marketValueMinor:800,valuationDate:"2026-12-14"},register.instruments[1]]};
+  const result=projectInvestmentRegister(valued,["w1","w2"]);
+  expect(result.positions.get("a")?.unrealizedMinor).toBe(133);
+  expect(result.walletDeltaMinor).toEqual(projectInvestmentRegister(register,["w1","w2"]).walletDeltaMinor);
+  expect(()=>projectInvestmentRegister({...valued,instruments:[{...valued.instruments[0],valuationDate:"2026-02-30"}]},["w1","w2"])).toThrow();
+});
