@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { parseSAR, type LocalLedger } from "../src/lib/offline/ledger";
-import { projectInvestmentRegister, type InvestmentRegister, type InvestmentPosting } from "../src/lib/offline/investment-register";
+import { correctInvestmentPosting, projectInvestmentRegister, type InvestmentRegister, type InvestmentPosting } from "../src/lib/offline/investment-register";
 
 const empty: InvestmentRegister = {instruments:[],postings:[]};
 export function LocalInvestments({ledger,busy,onSave,onBack,today,fmt}:{
@@ -8,6 +8,8 @@ export function LocalInvestments({ledger,busy,onSave,onBack,today,fmt}:{
   onBack:()=>void; today:()=>string; fmt:(minor:number)=>string;
 }) {
   const register=ledger.investments??empty;
+  const [editing,setEditing]=useState<InvestmentPosting|null>(null);
+  const [removeId,setRemoveId]=useState("");
   const [name,setName]=useState("");
   const [asset,setAsset]=useState("");
   const [wallet,setWallet]=useState("");
@@ -31,7 +33,7 @@ export function LocalInvestments({ledger,busy,onSave,onBack,today,fmt}:{
     try {
       const instrument=register.instruments.find(i=>i.id===asset);
       if(!instrument || !wallet) throw new Error("اختر الاستثمار والمحفظة.");
-      const base={id:crypto.randomUUID(),instrumentId:asset,walletId:wallet,date:today(),amountMinor:parseSAR(amount)};
+      const base={id:editing?.id??crypto.randomUUID(),instrumentId:asset,walletId:wallet,date:editing?.date??today(),amountMinor:parseSAR(amount)};
       let posting:InvestmentPosting;
       if(kind==="distribution") posting={...base,kind};
       else {
@@ -43,9 +45,19 @@ export function LocalInvestments({ledger,busy,onSave,onBack,today,fmt}:{
           throw new Error("الكمية خارج حدود الدقة.");
         posting={...base,kind,units:Number(numerator/1000000n)};
       }
-      await onSave(current=>({...current,instruments:current.instruments.map(i=>{if(i.id!==asset||kind==="distribution")return i;const {marketValueMinor,valuationDate,...rest}=i;void marketValueMinor;void valuationDate;return rest;}),postings:[...current.postings,posting]}));
-      setAmount("");setUnits("");
+      await onSave(current=>editing?correctInvestmentPosting(current,editing.id,posting,ledger.wallets.map(w=>w.id)):({...current,instruments:current.instruments.map(i=>{if(i.id!==asset||kind==="distribution")return i;const {marketValueMinor,valuationDate,...rest}=i;void marketValueMinor;void valuationDate;return rest;}),postings:[...current.postings,posting]}));
+      setAmount("");setUnits("");setEditing(null);
     } catch(e){setError(e instanceof Error?e.message:"تعذر الحفظ.");}
+  }
+  function edit(p:InvestmentPosting){
+    setEditing(p);setAsset(p.instrumentId);setWallet(p.walletId);setKind(p.kind);
+    setAmount((p.amountMinor/100).toFixed(2));
+    const scale=register.instruments.find(i=>i.id===p.instrumentId)!.unitScale;
+    setUnits(p.kind==="distribution"?"":String(p.units/scale));setRemoveId("");
+  }
+  async function remove(){
+    try {await onSave(current=>correctInvestmentPosting(current,removeId,null,ledger.wallets.map(w=>w.id)));setRemoveId("");setEditing(null);}
+    catch(e){setError(e instanceof Error?e.message:"تعذر الحذف.");}
   }
   async function saveValuation(){
     setError("");
@@ -63,19 +75,21 @@ export function LocalInvestments({ledger,busy,onSave,onBack,today,fmt}:{
     <label>اسم الاستثمار<input disabled={busy} maxLength={180} value={name} onChange={e=>setName(e.target.value)}/></label>
     <button className="primary full" disabled={busy} onClick={()=>void addAsset()}>إضافة استثمار</button>
     {register.instruments.map(i=>{const p=positions.get(i.id)!;return <div className="item" key={i.id}><span>{i.name}<small>الكمية {p.units/i.unitScale} • الربح المحقق {fmt(p.realizedMinor)} • التوزيعات {fmt(p.distributionsMinor)}</small><small>{p.unrealizedMinor===null?"لم يتم التقييم":`القيمة السوقية ${fmt(i.marketValueMinor!)} • الربح غير المحقق ${fmt(p.unrealizedMinor)} • ${i.valuationDate}`}</small></span><b>{fmt(p.costMinor)}</b></div>;})}
-    <h2>تسجيل حركة</h2>
+    <h2>{editing?"تعديل حركة":"تسجيل حركة"}</h2>
+    {editing&&<button disabled={busy} className="secondary full" onClick={()=>{setEditing(null);setAmount("");setUnits("");}}>إلغاء التعديل</button>}
     <label>الاستثمار<select disabled={busy} value={asset} onChange={e=>setAsset(e.target.value)}><option value="">اختر</option>{register.instruments.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
     <label>المحفظة<select disabled={busy} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
     <label>النوع<select disabled={busy} value={kind} onChange={e=>setKind(e.target.value as InvestmentPosting["kind"])}><option value="buy">شراء</option><option value="sell">بيع</option><option value="distribution">توزيع نقدي</option></select></label>
     {kind!=="distribution"&&<label>الكمية<input disabled={busy} inputMode="decimal" value={units} onChange={e=>setUnits(e.target.value)}/></label>}
     <label>المبلغ بالريال<input disabled={busy} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
-    <button className="primary full" disabled={busy||!asset||!wallet} onClick={()=>void post()}>حفظ الحركة</button>
+    <button className="primary full" disabled={busy||!asset||!wallet} onClick={()=>void post()}>{editing?"حفظ التعديل":"حفظ الحركة"}</button>
     <h2>التقييم السوقي اليدوي</h2>
     <p>اختر الاستثمار أعلاه وأدخل القيمة الإجمالية الحالية. لا يغير التقييم رصيد المحفظة، ويلغى عند شراء أو بيع جديد.</p>
     <label>القيمة السوقية بالريال<input disabled={busy} inputMode="decimal" value={valuation} onChange={e=>setValuation(e.target.value)}/></label>
     <button className="secondary full" disabled={busy||!asset} onClick={()=>void saveValuation()}>حفظ التقييم</button>
     {error&&<p role="alert">{error}</p>}
     <h2>آخر الحركات</h2>
-    {register.postings.slice(-20).reverse().map(p=><div className="item" key={p.id}><span>{register.instruments.find(i=>i.id===p.instrumentId)?.name} • {p.kind==="buy"?"شراء":p.kind==="sell"?"بيع":"توزيع"}<small>{p.date}</small></span><b>{fmt(p.amountMinor)}</b></div>)}
+    {register.postings.slice(-20).reverse().map(p=><div className="item" key={p.id}><span>{register.instruments.find(i=>i.id===p.instrumentId)?.name} • {p.kind==="buy"?"شراء":p.kind==="sell"?"بيع":"توزيع"}<small>{p.date}</small></span><b>{fmt(p.amountMinor)}</b><button disabled={busy} onClick={()=>edit(p)}>تعديل</button><button disabled={busy} onClick={()=>setRemoveId(p.id)}>حذف</button></div>)}
+    {removeId&&<div role="alert"><p>هل تريد حذف الحركة وإعادة احتساب الأرصدة والتكلفة؟</p><button disabled={busy} onClick={()=>void remove()}>تأكيد الحذف</button><button disabled={busy} onClick={()=>setRemoveId("")}>إلغاء</button></div>}
   </section>;
 }
