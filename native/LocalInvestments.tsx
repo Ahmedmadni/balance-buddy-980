@@ -1,3 +1,4 @@
+import { investmentReport } from "../src/lib/offline/investment-report";
 import { useState } from "react";
 import { parseSAR, type LocalLedger } from "../src/lib/offline/ledger";
 import { correctInvestmentPosting, projectInvestmentRegister, type InvestmentRegister, type InvestmentPosting } from "../src/lib/offline/investment-register";
@@ -68,9 +69,23 @@ export function LocalInvestments({ledger,busy,onSave,onBack,today,fmt}:{
       setValuation("");
     } catch(e){setError(e instanceof Error?e.message:"تعذر الحفظ.");}
   }
+  const report=investmentReport(register,ledger.wallets.map(w=>w.id));
   return <section className="panel">
     <button className="secondary full" disabled={busy} onClick={onBack}>العودة</button>
     <h2>الاستثمارات المحلية</h2>
+    <details><summary>لوحة التحليلات الاستثمارية</summary>
+      <div className="item"><span>التكلفة المتبقية</span><b>{fmt(report.costMinor)}</b></div>
+      <div className="item"><span>القيمة السوقية الإجمالية</span><b>{report.marketMinor===null?"تقييم غير مكتمل":fmt(report.marketMinor)}</b></div>
+      <p>تم تقييم {report.valued} من {report.active} مراكز مفتوحة.</p>
+      <div className="item"><span>الأرباح المحققة</span><b>{fmt(report.realizedMinor)}</b></div>
+      <div className="item"><span>التوزيعات النقدية</span><b>{fmt(report.distributionsMinor)}</b></div>
+      <div className="item"><span>الأرباح غير المحققة</span><b>{report.unrealizedMinor===null?"غير متاح":fmt(report.unrealizedMinor)}</b></div>
+      <div className="item"><span>صافي الربح الكلي</span><b>{report.profitMinor===null?"غير متاح":fmt(report.profitMinor)}</b></div>
+      <div className="item"><span>العائد على إجمالي المشتريات</span><b>{report.returnOnPurchasesPercent===null?"غير متاح":report.returnOnPurchasesPercent.toFixed(2)+"%"}</b></div>
+      <small>العائد تراكمي بسيط وليس عائدًا سنويًا أو موزونًا زمنيًا.</small>
+      <h3>توزيع الاستثمارات حسب التكلفة</h3>
+      {report.allocation.map(i=><div key={i.id}><span>{i.name} — {i.percent.toFixed(1)}%</span><progress aria-label={i.name} max={100} value={i.percent}/></div>)}
+    </details>
     <p>تسجيل محلي فقط؛ لا ينفذ أوامر تداول. أدخل إجمالي الشراء شامل الرسوم وصافي البيع بعد الرسوم.</p>
     <label>اسم الاستثمار<input disabled={busy} maxLength={180} value={name} onChange={e=>setName(e.target.value)}/></label>
     <button className="primary full" disabled={busy} onClick={()=>void addAsset()}>إضافة استثمار</button>
