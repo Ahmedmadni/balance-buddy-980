@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { projectInvestmentRegister, type InvestmentRegister } from "./investment-register";
+import { correctInvestmentPosting, projectInvestmentRegister, type InvestmentRegister } from "./investment-register";
 
 const register: InvestmentRegister = {
   instruments:[{id:"a",name:"Asset A",unitScale:1000},{id:"b",name:"Asset B",unitScale:1}],
@@ -37,4 +37,15 @@ test("manual valuation changes unrealized result but never wallet cash",()=>{
   expect(result.positions.get("a")?.unrealizedMinor).toBe(133);
   expect(result.walletDeltaMinor).toEqual(projectInvestmentRegister(register,["w1","w2"]).walletDeltaMinor);
   expect(()=>projectInvestmentRegister({...valued,instruments:[{...valued.instruments[0],valuationDate:"2026-02-30"}]},["w1","w2"])).toThrow();
+});
+
+test("correction preserves identity and rejects deletion that leaves oversold history",()=>{
+  const before=JSON.stringify(register);
+  expect(()=>correctInvestmentPosting(register,"p1",null,["w1","w2"])).toThrow();
+  const revised=correctInvestmentPosting(register,"p2",{...register.postings[1],amountMinor:500},["w1","w2"]);
+  expect(projectInvestmentRegister(revised,["w1","w2"]).walletDeltaMinor.get("w2")).toBe(520);
+  expect(revised.postings.map(p=>p.id)).toEqual(["p1","p2","p3"]);
+  const removed=correctInvestmentPosting(revised,"p2",null,["w1","w2"]);
+  expect(projectInvestmentRegister(removed,["w1","w2"]).walletDeltaMinor.get("w2")).toBe(20);
+  expect(JSON.stringify(register)).toBe(before);
 });
