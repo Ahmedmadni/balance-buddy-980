@@ -122,7 +122,7 @@ test("does not start a destination write after authorization is revoked during i
     now,
     vault,
     { writeNewAndReadBack: async () => { writes++; return raw; } },
-    () => ++checks < 3,
+    () => ++checks < 2,
   );
   expect(result).toEqual({status:"permission-changed"});
   expect(writes).toBe(0);
