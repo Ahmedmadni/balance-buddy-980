@@ -99,7 +99,7 @@ function OfflineRasd() {
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
   const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number; installmentPlans?: number } | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number; installmentPlans?: number; fixedAssets?: number; investmentInstruments?: number; investmentPostings?: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
   const [importing, setImporting] = useState<RasdVaultFile | null>(null);
   const [importPassword, setImportPassword] = useState("");
@@ -366,6 +366,8 @@ function OfflineRasd() {
         ...(unlocked.ledger.schema !== "rasd-ledger-v1" ? {transfers: unlocked.ledger.transfers.length} : {}),
         ...((unlocked.ledger.categories !== undefined) ? {categories: unlocked.ledger.categories.length} : {}),
         ...(unlocked.ledger.settlements !== undefined ? {settlements: unlocked.ledger.settlements.length} : {}),
+        ...(unlocked.ledger.fixedAssets !== undefined ? {fixedAssets:unlocked.ledger.fixedAssets.length} : {}),
+        ...(unlocked.ledger.investments !== undefined ? {investmentInstruments:unlocked.ledger.investments.instruments.length,investmentPostings:unlocked.ledger.investments.postings.length} : {}),
         ...(unlocked.ledger.installmentPlans !== undefined ? {installmentPlans: unlocked.ledger.installmentPlans.length} : {}),
       });
       setPassword("");
@@ -902,7 +904,7 @@ function OfflineRasd() {
     <Field label={importMethod==="password"?"كلمة مرور النسخة":"رمز استرداد النسخة"}><input disabled={busy} type="password" value={importPassword} onChange={e=>{importRevision.current++;setImportPassword(e.target.value);setImportPreview(null);setImportConfirm("");}}/></Field>
     <button className="secondary full" disabled={busy||!importPassword} onClick={previewBackup}>فحص ومعاينة النسخة</button>
     {!!importPreview && <>
-      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}{importPreview.summary.installmentPlans !== undefined ? `، ${importPreview.summary.installmentPlans} خطط أقساط` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
+      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}{importPreview.summary.installmentPlans !== undefined ? `، ${importPreview.summary.installmentPlans} خطط أقساط` : ""}{importPreview.summary.fixedAssets !== undefined ? `، ${importPreview.summary.fixedAssets} أصول ثابتة` : ""}{importPreview.summary.investmentInstruments !== undefined ? `، ${importPreview.summary.investmentInstruments} استثمارات، ${importPreview.summary.investmentPostings} حركات استثمارية` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
       {!!file && <Field label="كلمة المرور الرئيسية للخزنة الحالية"><input disabled={busy} type="password" autoComplete="current-password" value={importMaster} onChange={e=>setImportMaster(e.target.value)}/></Field>}
       <Field label="للتأكيد، اكتب «استبدال» أو RESTORE"><input disabled={busy} value={importConfirm} onChange={e=>setImportConfirm(e.target.value)} /></Field>
       <button className="danger full" disabled={busy||!isRestoreConfirmation(importConfirm)||!!file&&!importMaster} onClick={restoreBackup}><FileUp size={18}/> استعادة النسخة المشفرة</button>
@@ -954,7 +956,7 @@ function OfflineRasd() {
         <button className="secondary full" disabled={busy} onClick={checkRecoveryCandidate}>فحص وفك تشفير النسخة المحددة</button>
         {!!verifiedSummary && <>
           <div className="message good" role="status">
-            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}{verifiedSummary.installmentPlans !== undefined ? `، ${verifiedSummary.installmentPlans} خطط أقساط` : ""}.
+            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}{verifiedSummary.installmentPlans !== undefined ? `، ${verifiedSummary.installmentPlans} خطط أقساط` : ""}{verifiedSummary.fixedAssets !== undefined ? `، ${verifiedSummary.fixedAssets} أصول ثابتة` : ""}{verifiedSummary.investmentInstruments !== undefined ? `، ${verifiedSummary.investmentInstruments} استثمارات، ${verifiedSummary.investmentPostings} حركات استثمارية` : ""}.
             تحقق من عدد السجلات قبل استبدال الملف الرئيسي.
           </div>
           <Field label="للتأكيد اكتب «اعتماد»"><input value={recoveryDecision} onChange={e=>setRecoveryDecision(e.target.value)}/></Field>
