@@ -21,6 +21,8 @@ import {
   type DeviceUnlockProbe,
 } from "../src/lib/offline/device-unlock";
 import { AppPatternGrid } from "./AppPatternGrid";
+import { LocalFixedAssets } from "./LocalFixedAssets";
+import { setFixedAssetRegister } from "../src/lib/offline/ledger";
 import { LocalInvestments } from "./LocalInvestments";
 import { setInvestmentRegister } from "../src/lib/offline/ledger";
 import { LocalReports } from "./LocalReports";
@@ -37,7 +39,7 @@ import logoSrc from "../assets/logo.svg";
 import "./styles.css";
 
 type Stage = "loading" | "setup" | "locked" | "open" | "show-recovery" | "recover-vault" | "failed";
-type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports" | "investments";
+type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports" | "investments" | "fixed-assets";
 const today = () => localCivilDate(new Date());
 const stamp = () => new Date().toISOString();
 const fmt = (halalas: number) => Number.isSafeInteger(halalas) ? formatReportMinor(halalas) : (halalas / 100).toLocaleString("en-US", {
@@ -1009,10 +1011,12 @@ function OfflineRasd() {
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
+          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("fixed-assets")}}>الأصول الثابتة</button>
           <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("investments")}}>إدارة الاستثمارات</button>
           <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
+        {tab === "fixed-assets" && <LocalFixedAssets ledger={ledger} busy={busy} today={today} fmt={fmt} onBack={()=>setTab("home")} onSave={async build=>{let saved=false;await action(async()=>{const current=opened.current?.ledger;if(!current)throw new Error("الخزنة مغلقة.");await commit(setFixedAssetRegister(current,build(current.fixedAssets??[])),false);saved=true;});if(!saved)throw new Error("لم يتم حفظ الأصل.");}}/>}
         {tab === "investments" && <LocalInvestments ledger={ledger} busy={busy} today={today} fmt={fmt} onBack={()=>setTab("home")} onSave={async build=>{await action(async()=>{const current=opened.current?.ledger;if(!current) throw new Error("الخزنة مغلقة.");await commit(setInvestmentRegister(current,build(current.investments??{instruments:[],postings:[]})),false);});}}/>}
         {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();setTab("home")}}/>}
         {tab === "wallets" && <section className="panel"><h2><Wallet size={22}/> المحافظ</h2>
