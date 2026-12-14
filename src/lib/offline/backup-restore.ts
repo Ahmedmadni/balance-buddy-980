@@ -3,7 +3,7 @@ import { ledgerBalances } from "./ledger";
 import { commitVaultFiles, inspectVaultFiles, type VaultFiles } from "./vault-transaction";
 
 export type BackupCredential = { kind: "password" | "recovery"; secret: string };
-export type BackupSummary = { wallets: number; entries: number; debts: number; balanceMinor: number; currency: "SAR"; transfers?: number; categories?: number; settlements?: number; installmentPlans?: number };
+export type BackupSummary = { wallets: number; entries: number; debts: number; balanceMinor: number; currency: "SAR"; transfers?: number; categories?: number; settlements?: number; installmentPlans?: number; fixedAssets?: number; investmentInstruments?: number; investmentPostings?: number };
 export type BackupPreview = { fingerprint: string; summary: BackupSummary };
 export interface RestoreSafetyCopy {
   read(): Promise<string | null>;
@@ -31,6 +31,8 @@ function summarize(opened: OpenedVault): BackupSummary {
     ...((ledger.categories !== undefined) ? { categories: ledger.categories.length } : {}),
     ...(ledger.settlements !== undefined ? { settlements: ledger.settlements.length } : {}),
     ...(ledger.installmentPlans !== undefined ? { installmentPlans: ledger.installmentPlans.length } : {}),
+    ...(ledger.fixedAssets !== undefined ? {fixedAssets:ledger.fixedAssets.length} : {}),
+    ...(ledger.investments !== undefined ? {investmentInstruments:ledger.investments.instruments.length,investmentPostings:ledger.investments.postings.length} : {}),
     currency: "SAR",
   };
 }
