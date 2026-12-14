@@ -1,0 +1,32 @@
+import { expect, test } from "bun:test";
+import { projectInvestmentRegister, type InvestmentRegister } from "./investment-register";
+
+const register: InvestmentRegister = {
+  instruments:[{id:"a",name:"Asset A",unitScale:1000},{id:"b",name:"Asset B",unitScale:1}],
+  postings:[
+    {id:"p1",instrumentId:"a",walletId:"w1",date:"2026-12-01",kind:"buy",units:1500,amountMinor:1000},
+    {id:"p2",instrumentId:"a",walletId:"w2",date:"2026-12-02",kind:"sell",units:500,amountMinor:400},
+    {id:"p3",instrumentId:"a",walletId:"w2",date:"2026-12-03",kind:"distribution",amountMinor:20},
+  ],
+};
+test("register isolates instruments and projects cash without mutation",()=>{
+  const before=JSON.stringify(register);
+  const result=projectInvestmentRegister(register,["w1","w2"]);
+  expect(result.positions.get("a")?.costMinor).toBe(667);
+  expect(result.positions.get("a")?.realizedMinor).toBe(67);
+  expect(result.positions.get("b")?.units).toBe(0);
+  expect(result.walletDeltaMinor.get("w1")).toBe(-1000);
+  expect(result.walletDeltaMinor.get("w2")).toBe(420);
+  expect(JSON.stringify(register)).toBe(before);
+});
+test("reject missing wallet, instrument, duplicate id and impossible date",()=>{
+  expect(()=>projectInvestmentRegister(register,["w1"])).toThrow();
+  for(const change of [{instrumentId:"missing"},{id:"a"},{date:"2026-02-30"}]){
+    expect(()=>projectInvestmentRegister({...register,postings:[{...register.postings[0],...change}]},["w1","w2"])).toThrow();
+  }
+  expect(()=>projectInvestmentRegister({...register,postings:[...register.postings,register.postings[0]]},["w1","w2"])).toThrow();
+});
+test("reject invalid scale and sale without holdings",()=>{
+  expect(()=>projectInvestmentRegister({...register,instruments:[{...register.instruments[0],unitScale:3}]},["w1","w2"])).toThrow();
+  expect(()=>projectInvestmentRegister({...register,postings:[register.postings[1]]},["w1","w2"])).toThrow();
+});
