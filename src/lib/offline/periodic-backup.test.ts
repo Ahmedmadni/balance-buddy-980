@@ -104,3 +104,27 @@ test("reference transaction never invents persisted attempt or success state", a
   created.keyBytes.fill(0);
 });
 
+
+
+test("does not start a destination write after authorization is revoked during inspection", async () => {
+  const created = await createVault("Periodic-backup-permission-window-123!");
+  const raw = JSON.stringify(created.file);
+  const slots: Record<VaultFileName,string|null> = {primary:raw,pending:null,previous:null};
+  const vault: VaultFiles = {
+    read: async name => slots[name],
+    write: async () => { throw new Error("vault write"); },
+    remove: async () => { throw new Error("vault remove"); },
+  };
+  let checks = 0;
+  let writes = 0;
+  const result = await runPeriodicBackup(
+    enabled,
+    now,
+    vault,
+    { writeNewAndReadBack: async () => { writes++; return raw; } },
+    () => ++checks < 3,
+  );
+  expect(result).toEqual({status:"permission-changed"});
+  expect(writes).toBe(0);
+  created.keyBytes.fill(0);
+});
