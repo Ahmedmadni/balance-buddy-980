@@ -54,3 +54,22 @@ export function projectInvestmentRegister(register: InvestmentRegister, walletId
   }
   return { positions, walletDeltaMinor };
 }
+
+/** Replace or remove a posting in place, preserving posting order and identity.
+ * Invalidate valuations for affected positions; reject invalid remaining history. */
+export function correctInvestmentPosting(register: InvestmentRegister, id: string, replacement: InvestmentPosting | null, walletIds: readonly string[]): InvestmentRegister {
+  const original=register.postings.find(p=>p.id===id);
+  if(!original || (replacement && replacement.id!==id)) throw new Error("الحركة الاستثمارية غير موجودة أو تغير معرفها.");
+  const affected=new Set([original.instrumentId,replacement?.instrumentId]);
+  const next:InvestmentRegister={
+    instruments:register.instruments.map(i=>{
+      if(!affected.has(i.id)) return i;
+      const {marketValueMinor,valuationDate,...rest}=i;
+      void marketValueMinor; void valuationDate;
+      return rest;
+    }),
+    postings:register.postings.flatMap(p=>p.id!==id?[p]:replacement?[{...replacement}]:[]),
+  };
+  projectInvestmentRegister(next,walletIds);
+  return next;
+}
