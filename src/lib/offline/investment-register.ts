@@ -1,6 +1,6 @@
 import { projectInvestment, type InvestmentMovement } from "./investment-cost";
 
-export type InvestmentInstrument = { id: string; name: string; unitScale: number };
+export type InvestmentInstrument = { id: string; name: string; unitScale: number; marketValueMinor?: number; valuationDate?: string };
 export type InvestmentPosting = InvestmentMovement & {
   id: string; instrumentId: string; walletId: string; date: string;
 };
@@ -28,7 +28,9 @@ export function projectInvestmentRegister(register: InvestmentRegister, walletId
   for (const instrument of register.instruments) {
     if (!validId(instrument.id) || ids.has(instrument.id) ||
         typeof instrument.name !== "string" || !instrument.name.trim() || instrument.name.length > 180 ||
-        ![1,10,100,1000,10000,100000,1000000].includes(instrument.unitScale))
+        ![1,10,100,1000,10000,100000,1000000].includes(instrument.unitScale) ||
+        ((instrument.marketValueMinor === undefined) !== (instrument.valuationDate === undefined)) ||
+        (instrument.marketValueMinor !== undefined && (!Number.isSafeInteger(instrument.marketValueMinor) || instrument.marketValueMinor < 0 || !validDate(instrument.valuationDate!))))
       throw new Error("بيانات أصل استثماري غير سليمة.");
     ids.add(instrument.id);
     grouped.set(instrument.id, []);
@@ -43,7 +45,7 @@ export function projectInvestmentRegister(register: InvestmentRegister, walletId
     const amount = BigInt(posting.amountMinor);
     cash.set(posting.walletId, (cash.get(posting.walletId) ?? 0n) + (posting.kind === "buy" ? -amount : amount));
   }
-  const positions = new Map([...grouped].map(([id, postings]) => [id, projectInvestment(postings)]));
+  const positions = new Map(register.instruments.map(instrument => [instrument.id, projectInvestment(grouped.get(instrument.id)!, instrument.marketValueMinor)]));
   const walletDeltaMinor = new Map<string, number>();
   for (const [id, amount] of cash) {
     if (amount > BigInt(Number.MAX_SAFE_INTEGER) || amount < BigInt(Number.MIN_SAFE_INTEGER))
