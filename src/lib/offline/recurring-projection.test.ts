@@ -67,3 +67,18 @@ describe("bounded recurring series", () => {
     }
   });
 });
+
+describe("custom recurring intervals", () => {
+  test("supports every three days with a bounded series", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"daily", interval:3, maxOccurrences:3}, "2027-02-01", "2027-02-28"))).toEqual(["2027-02-03","2027-02-06"]);
+  });
+  test("supports every two months without drifting from the original day", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"monthly", interval:2}, "2027-01-01", "2027-07-31"))).toEqual(["2027-01-31","2027-03-31","2027-05-31","2027-07-31"]);
+  });
+  test("rejects invalid intervals and preserves default behavior", () => {
+    for (const interval of [0,-1,1.5,NaN,Infinity,3661]) {
+      expect(() => projectRecurringEntries(base, {...terms, interval}, "2027-01-01", "2027-12-31")).toThrow();
+    }
+    expect(projectRecurringEntries(base, {...terms, interval:1}, "2027-01-01", "2027-12-31")).toEqual(projectRecurringEntries(base, terms, "2027-01-01", "2027-12-31"));
+  });
+});
