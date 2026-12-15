@@ -14,6 +14,8 @@ export interface RecurringTerms {
   frequency: RecurringFrequency;
   /** Maximum occurrences from firstDue, not from the preview window. */
   maxOccurrences?: number;
+  /** Optional multiplier of the selected frequency. */
+  interval?: number;
 }
 const DAY = 86_400_000;
 
@@ -34,6 +36,9 @@ export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTer
     throw new Error("تكرار غير صالح.");
   if (terms.maxOccurrences !== undefined && (!Number.isSafeInteger(terms.maxOccurrences) || terms.maxOccurrences < 1))
     throw new Error("عدد مرات التكرار غير صالح.");
+  const interval = terms.interval === undefined ? 1 : terms.interval;
+  if (!Number.isSafeInteger(interval) || interval < 1 || interval > 3660)
+    throw new Error("فاصل التكرار غير صالح.");
   const anchor = installmentCivilDate(terms.firstDue);
   const first = installmentCivilDate(from).getTime();
   const last = installmentCivilDate(through).getTime();
@@ -52,14 +57,14 @@ export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTer
   };
   if (stop < first || stop < anchor.getTime()) return rows;
   if (terms.frequency === "daily" || terms.frequency === "weekly" || terms.frequency === "biweekly") {
-    const step=(terms.frequency === "daily" ? 1 : terms.frequency === "weekly" ? 7 : 14)*DAY;
+    const step=(terms.frequency === "daily" ? 1 : terms.frequency === "weekly" ? 7 : 14)*DAY*interval;
     const offset=Math.max(0,Math.ceil((first-anchor.getTime())/step));
     for(let n=anchor.getTime()+offset*step;n<=stop;n+=step) {
       if (terms.maxOccurrences !== undefined && (n-anchor.getTime())/step >= terms.maxOccurrences) break;
       push(new Date(n));
     }
   } else {
-    const stride=terms.frequency==="monthly"?1:terms.frequency==="quarterly"?3:terms.frequency==="semiannual"?6:12;
+    const stride=(terms.frequency==="monthly"?1:terms.frequency==="quarterly"?3:terms.frequency==="semiannual"?6:12)*interval;
     const origin=anchor.getUTCFullYear()*12+anchor.getUTCMonth();
     const start=new Date(first);
     const startMonth=start.getUTCFullYear()*12+start.getUTCMonth();
