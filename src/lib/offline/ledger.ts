@@ -479,5 +479,8 @@ export function setInvestmentRegister(ledger: LocalLedger, investments: Investme
 
 export function setFixedAssetRegister(ledger:LocalLedger,assets:readonly FixedAssetRecord[]):LocalLedger {
  const current=validateLedger(ledger);
+ const before=ledgerBalances(current), exact=exactBalances(current);
+ if(before.totalMinor!==exact.totalMinor || [...exact.walletMinor].some(([id,n])=>before.walletMinor.get(id)!==n))
+   throw new Error("تعذر ترقية الخزنة دون تغيير الأرصدة.");
  return validateLedger({...current,schema:"rasd-ledger-v7",transfers:current.transfers??[],categories:current.categories??[],settlements:current.settlements??[],installmentPlans:current.installmentPlans??[],investments:current.investments??{instruments:[],postings:[]},fixedAssets:assets.map(a=>({...a,...(a.disposal?{disposal:{...a.disposal}}:{})}))});
 }
