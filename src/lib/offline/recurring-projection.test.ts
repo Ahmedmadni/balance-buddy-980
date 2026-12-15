@@ -42,3 +42,14 @@ describe("offline recurring projections",()=>{
     expect(ledgerBalances(current)).toEqual(ledgerBalances(base));
   });
 });
+
+describe("extended recurring frequencies", () => {
+  test("daily and biweekly preserve anchor and inclusive end", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"daily", firstDue:"2028-02-28", endDue:"2028-03-01"}, "2028-02-28", "2028-03-03"))).toEqual(["2028-02-28","2028-02-29","2028-03-01"]);
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"biweekly", firstDue:"2026-12-28"}, "2027-01-01", "2027-02-08"))).toEqual(["2027-01-11","2027-01-25","2027-02-08"]);
+  });
+  test("quarterly and semiannual retain original month-end anchor", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"quarterly"}, "2027-01-01", "2027-12-31"))).toEqual(["2027-01-31","2027-04-30","2027-07-31","2027-10-31"]);
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"semiannual", firstDue:"2027-08-31"}, "2027-08-01", "2028-08-31"))).toEqual(["2027-08-31","2028-02-29","2028-08-31"]);
+  });
+});
