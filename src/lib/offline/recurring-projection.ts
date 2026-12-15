@@ -12,6 +12,8 @@ export interface RecurringTerms {
   firstDue: string;
   endDue?: string;
   frequency: RecurringFrequency;
+  /** Maximum occurrences from firstDue, not from the preview window. */
+  maxOccurrences?: number;
 }
 const DAY = 86_400_000;
 
@@ -30,6 +32,8 @@ export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTer
     throw new Error("تصنيف العملية الدورية غير صالح.");
   if (!["daily", "weekly", "biweekly", "monthly", "quarterly", "semiannual", "annual"].includes(terms.frequency))
     throw new Error("تكرار غير صالح.");
+  if (terms.maxOccurrences !== undefined && (!Number.isSafeInteger(terms.maxOccurrences) || terms.maxOccurrences < 1))
+    throw new Error("عدد مرات التكرار غير صالح.");
   const anchor = installmentCivilDate(terms.firstDue);
   const first = installmentCivilDate(from).getTime();
   const last = installmentCivilDate(through).getTime();
@@ -50,7 +54,10 @@ export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTer
   if (terms.frequency === "daily" || terms.frequency === "weekly" || terms.frequency === "biweekly") {
     const step=(terms.frequency === "daily" ? 1 : terms.frequency === "weekly" ? 7 : 14)*DAY;
     const offset=Math.max(0,Math.ceil((first-anchor.getTime())/step));
-    for(let n=anchor.getTime()+offset*step;n<=stop;n+=step) push(new Date(n));
+    for(let n=anchor.getTime()+offset*step;n<=stop;n+=step) {
+      if (terms.maxOccurrences !== undefined && (n-anchor.getTime())/step >= terms.maxOccurrences) break;
+      push(new Date(n));
+    }
   } else {
     const stride=terms.frequency==="monthly"?1:terms.frequency==="quarterly"?3:terms.frequency==="semiannual"?6:12;
     const origin=anchor.getUTCFullYear()*12+anchor.getUTCMonth();
@@ -59,6 +66,7 @@ export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTer
     const end=new Date(stop);
     const endMonth=end.getUTCFullYear()*12+end.getUTCMonth();
     for(let month=origin+Math.max(0,Math.floor((startMonth-origin)/stride))*stride;month<=endMonth;month+=stride){
+      if (terms.maxOccurrences !== undefined && (month-origin)/stride >= terms.maxOccurrences) break;
       const year=Math.floor(month/12), m=month%12;
       const day=Math.min(anchor.getUTCDate(),new Date(Date.UTC(year,m+1,0)).getUTCDate());
       push(new Date(Date.UTC(year,m,day)));
