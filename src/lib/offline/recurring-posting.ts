@@ -30,3 +30,24 @@ export async function prepareRecurringPosting(
     alreadyPosted: false,
   };
 }
+
+/** Serialize recurring writes through a single coordinator per vault session.
+ * The adapter must share the vault's normal write lock and enforce revision
+ * checks on commit; this queue alone cannot coordinate other writers. */
+export function createRecurringPostingQueue(
+  read: () => LocalLedger,
+  commit: (expected: LocalLedger, next: LocalLedger) => Promise<void>,
+) {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (row: RecurringOccurrence & { note: string; categoryId?: string }, createdAt: string) => {
+    const request = { ...row };
+    const task = tail.then(async () => {
+      const expected = read();
+      const result = await prepareRecurringPosting(expected, request, createdAt);
+      if (!result.alreadyPosted) await commit(expected, result.ledger);
+      return result.alreadyPosted;
+    });
+    tail = task.catch(() => undefined);
+    return task;
+  };
+}
