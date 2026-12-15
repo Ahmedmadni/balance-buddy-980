@@ -16,6 +16,8 @@ export interface RecurringTerms {
   maxOccurrences?: number;
   /** Optional multiplier of the selected frequency. */
   interval?: number;
+  /** Inclusive pause start and exclusive resume date; omitted resume means indefinite. */
+  pauses?: readonly { from: string; resumeOn?: string }[];
 }
 const DAY = 86_400_000;
 
@@ -47,10 +49,16 @@ export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTer
     throw new Error("نطاق العملية الدورية غير صالح.");
   // Bound previews to 10 years to avoid unbounded output or expensive enumeration.
   if (last-first > 3660*DAY) throw new Error("نطاق المعاينة يتجاوز عشر سنوات.");
+  const pauses = (terms.pauses ?? []).map(pause => {
+    const start = installmentCivilDate(pause.from).getTime();
+    const resume = pause.resumeOn === undefined ? Infinity : installmentCivilDate(pause.resumeOn).getTime();
+    if (resume <= start) throw new Error("نطاق إيقاف التكرار غير صالح.");
+    return { start, resume };
+  });
   const rows: { templateId: string; date: string; walletId: string; kind: LocalEntry["kind"]; amountMinor: number; note: string; categoryId?: string }[] = [];
   const push = (date: Date) => {
     const time = date.getTime();
-    if (time < first || time > stop) return;
+    if (time < first || time > stop || pauses.some(p => time >= p.start && time < p.resume)) return;
     rows.push({templateId:terms.id,date:date.toISOString().slice(0,10),walletId:terms.walletId,
       kind:terms.kind,amountMinor:terms.amountMinor,note:terms.note,
       ...(terms.categoryId===undefined?{}:{categoryId:terms.categoryId})});
