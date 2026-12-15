@@ -53,3 +53,17 @@ describe("extended recurring frequencies", () => {
     expect(dates(projectRecurringEntries(base, {...terms, frequency:"semiannual", firstDue:"2027-08-31"}, "2027-08-01", "2028-08-31"))).toEqual(["2027-08-31","2028-02-29","2028-08-31"]);
   });
 });
+
+describe("bounded recurring series", () => {
+  test("counts from original anchor rather than preview start", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3}, "2027-03-01", "2027-12-31"))).toEqual(["2027-03-31"]);
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3}, "2027-04-01", "2027-12-31"))).toEqual([]);
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"daily", maxOccurrences:3}, "2027-02-01", "2027-02-28"))).toEqual(["2027-02-01","2027-02-02"]);
+  });
+  test("honors earlier end date and rejects invalid occurrence limits", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:12, endDue:"2027-02-28"}, "2027-01-01", "2027-12-31"))).toEqual(["2027-01-31","2027-02-28"]);
+    for (const maxOccurrences of [0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]) {
+      expect(() => projectRecurringEntries(base, {...terms, maxOccurrences}, "2027-01-01", "2027-12-31")).toThrow();
+    }
+  });
+});
