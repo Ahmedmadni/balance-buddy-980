@@ -9,6 +9,9 @@ export type InvestmentRegister = {
   postings: readonly InvestmentPosting[];
 };
 
+function record(value:unknown,allowed:readonly string[]):boolean {
+ return typeof value==="object"&&value!==null&&!Array.isArray(value)&&Object.keys(value).every(k=>allowed.includes(k));
+}
 function validId(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= 80;
 }
@@ -21,12 +24,14 @@ function validDate(value: string): boolean {
 /** Validate references and project cash effects without mutating wallets.
  * Posting order is authoritative; dates are descriptive, not a sort key. */
 export function projectInvestmentRegister(register: InvestmentRegister, walletIds: readonly string[]) {
+  if(!record(register,["instruments","postings"])||!Array.isArray(register.instruments)||!Array.isArray(register.postings)||register.instruments.length>10000||register.postings.length>200000)
+    throw new Error("بنية سجل الاستثمارات غير سليمة.");
   const ids = new Set<string>();
   const wallets = new Set(walletIds);
   const grouped = new Map<string, InvestmentPosting[]>();
   const cash = new Map<string, bigint>();
   for (const instrument of register.instruments) {
-    if (!validId(instrument.id) || ids.has(instrument.id) ||
+    if (!record(instrument,["id","name","unitScale","marketValueMinor","valuationDate"])||!validId(instrument.id) || ids.has(instrument.id) ||
         typeof instrument.name !== "string" || !instrument.name.trim() || instrument.name.length > 180 ||
         ![1,10,100,1000,10000,100000,1000000].includes(instrument.unitScale) ||
         ((instrument.marketValueMinor === undefined) !== (instrument.valuationDate === undefined)) ||
@@ -36,7 +41,10 @@ export function projectInvestmentRegister(register: InvestmentRegister, walletId
     grouped.set(instrument.id, []);
   }
   for (const posting of register.postings) {
-    if (!validId(posting.id) || ids.has(posting.id) || !wallets.has(posting.walletId) ||
+    if (!record(posting,["id","instrumentId","walletId","date","kind","amountMinor","units"])||
+        !["buy","sell","distribution"].includes(posting.kind)||
+        (posting.kind==="distribution"?"units" in posting:!Number.isSafeInteger(posting.units)||posting.units<=0)||
+        !validId(posting.id) || ids.has(posting.id) || !wallets.has(posting.walletId) ||
         !grouped.has(posting.instrumentId) || !validDate(posting.date) ||
         !Number.isSafeInteger(posting.amountMinor) || posting.amountMinor < 0)
       throw new Error("حركة استثمارية غير سليمة.");
