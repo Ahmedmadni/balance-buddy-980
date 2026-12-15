@@ -42,3 +42,58 @@ describe("offline recurring projections",()=>{
     expect(ledgerBalances(current)).toEqual(ledgerBalances(base));
   });
 });
+
+describe("extended recurring frequencies", () => {
+  test("daily and biweekly preserve anchor and inclusive end", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"daily", firstDue:"2028-02-28", endDue:"2028-03-01"}, "2028-02-28", "2028-03-03"))).toEqual(["2028-02-28","2028-02-29","2028-03-01"]);
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"biweekly", firstDue:"2026-12-28"}, "2027-01-01", "2027-02-08"))).toEqual(["2027-01-11","2027-01-25","2027-02-08"]);
+  });
+  test("quarterly and semiannual retain original month-end anchor", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"quarterly"}, "2027-01-01", "2027-12-31"))).toEqual(["2027-01-31","2027-04-30","2027-07-31","2027-10-31"]);
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"semiannual", firstDue:"2027-08-31"}, "2027-08-01", "2028-08-31"))).toEqual(["2027-08-31","2028-02-29","2028-08-31"]);
+  });
+});
+
+describe("bounded recurring series", () => {
+  test("counts from original anchor rather than preview start", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3}, "2027-03-01", "2027-12-31"))).toEqual(["2027-03-31"]);
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3}, "2027-04-01", "2027-12-31"))).toEqual([]);
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"daily", maxOccurrences:3}, "2027-02-01", "2027-02-28"))).toEqual(["2027-02-01","2027-02-02"]);
+  });
+  test("honors earlier end date and rejects invalid occurrence limits", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:12, endDue:"2027-02-28"}, "2027-01-01", "2027-12-31"))).toEqual(["2027-01-31","2027-02-28"]);
+    for (const maxOccurrences of [0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]) {
+      expect(() => projectRecurringEntries(base, {...terms, maxOccurrences}, "2027-01-01", "2027-12-31")).toThrow();
+    }
+  });
+});
+
+describe("custom recurring intervals", () => {
+  test("supports every three days with a bounded series", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"daily", interval:3, maxOccurrences:3}, "2027-02-01", "2027-02-28"))).toEqual(["2027-02-03","2027-02-06"]);
+  });
+  test("supports every two months without drifting from the original day", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, frequency:"monthly", interval:2}, "2027-01-01", "2027-07-31"))).toEqual(["2027-01-31","2027-03-31","2027-05-31","2027-07-31"]);
+  });
+  test("rejects invalid intervals and preserves default behavior", () => {
+    for (const interval of [0,-1,1.5,NaN,Infinity,3661]) {
+      expect(() => projectRecurringEntries(base, {...terms, interval}, "2027-01-01", "2027-12-31")).toThrow();
+    }
+    expect(projectRecurringEntries(base, {...terms, interval:1}, "2027-01-01", "2027-12-31")).toEqual(projectRecurringEntries(base, terms, "2027-01-01", "2027-12-31"));
+  });
+});
+
+describe("recurring pause windows", () => {
+  test("resumes on the original schedule without shifting the anchor", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, pauses:[{from:"2027-02-01",resumeOn:"2027-04-30"}]}, "2027-01-01", "2027-05-31"))).toEqual(["2027-01-31","2027-04-30","2027-05-31"]);
+  });
+  test("indefinite pause suppresses future occurrences without extending count", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3, pauses:[{from:"2027-02-01"}]}, "2027-01-01", "2027-06-30"))).toEqual(["2027-01-31"]);
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3, pauses:[{from:"2027-02-01",resumeOn:"2027-03-01"}]}, "2027-01-01", "2027-06-30"))).toEqual(["2027-01-31","2027-03-31"]);
+  });
+  test("rejects reversed and invalid pause dates", () => {
+    for (const pauses of [[{from:"2027-03-01",resumeOn:"2027-02-01"}],[{from:"2027-02-30"}],[{from:"2027-03-01",resumeOn:"2027-03-01"}]]) {
+      expect(() => projectRecurringEntries(base, {...terms, pauses}, "2027-01-01", "2027-06-30")).toThrow();
+    }
+  });
+});
