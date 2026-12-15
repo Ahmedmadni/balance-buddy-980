@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { filterUnpostedOccurrences, recurringOccurrenceKey, recurringOccurrenceKeyFromTerms } from "./recurring-occurrence";
+import { classifyRecurringOccurrences, filterUnpostedOccurrences, recurringOccurrenceKey, recurringOccurrenceKeyFromTerms } from "./recurring-occurrence";
 
 describe("recurring occurrence identity", () => {
   test("is stable across mutable presentation fields", () => {
@@ -163,4 +163,20 @@ describe("recurring occurrence identity", () => {
     expect(() => filterUnpostedOccurrences([malformed], new Set(["anything"]))).toThrow();
   });
 
+});
+
+describe("recurring occurrence status", () => {
+  const row = {templateId:"rent",date:"2027-01-01",walletId:"w",kind:"expense" as const,amountMinor:100};
+  test("classifies missed, due, upcoming and posted rows without duplicates", () => {
+    const rows = [row, {...row,date:"2027-02-01"}, {...row,date:"2027-03-01"}, {...row,date:"2027-04-01"}, row];
+    const posted = new Set([recurringOccurrenceKey(rows[0])]);
+    const before = JSON.stringify(rows);
+    expect(classifyRecurringOccurrences(rows, posted, "2027-03-01").map(item => item.status)).toEqual(["posted","overdue","due","upcoming"]);
+    expect(JSON.stringify(rows)).toBe(before);
+    expect(posted.size).toBe(1);
+  });
+  test("rejects invalid reference dates and malformed duplicate rows", () => {
+    expect(() => classifyRecurringOccurrences([row], new Set(), "2027-02-29")).toThrow();
+    expect(() => classifyRecurringOccurrences([row,{...row,amountMinor:0}], new Set(), "2027-02-01")).toThrow();
+  });
 });
