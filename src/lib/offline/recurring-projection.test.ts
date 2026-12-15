@@ -82,3 +82,18 @@ describe("custom recurring intervals", () => {
     expect(projectRecurringEntries(base, {...terms, interval:1}, "2027-01-01", "2027-12-31")).toEqual(projectRecurringEntries(base, terms, "2027-01-01", "2027-12-31"));
   });
 });
+
+describe("recurring pause windows", () => {
+  test("resumes on the original schedule without shifting the anchor", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, pauses:[{from:"2027-02-01",resumeOn:"2027-04-30"}]}, "2027-01-01", "2027-05-31"))).toEqual(["2027-01-31","2027-04-30","2027-05-31"]);
+  });
+  test("indefinite pause suppresses future occurrences without extending count", () => {
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3, pauses:[{from:"2027-02-01"}]}, "2027-01-01", "2027-06-30"))).toEqual(["2027-01-31"]);
+    expect(dates(projectRecurringEntries(base, {...terms, maxOccurrences:3, pauses:[{from:"2027-02-01",resumeOn:"2027-03-01"}]}, "2027-01-01", "2027-06-30"))).toEqual(["2027-01-31","2027-03-31"]);
+  });
+  test("rejects reversed and invalid pause dates", () => {
+    for (const pauses of [[{from:"2027-03-01",resumeOn:"2027-02-01"}],[{from:"2027-02-30"}],[{from:"2027-03-01",resumeOn:"2027-03-01"}]]) {
+      expect(() => projectRecurringEntries(base, {...terms, pauses}, "2027-01-01", "2027-06-30")).toThrow();
+    }
+  });
+});
