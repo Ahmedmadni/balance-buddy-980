@@ -57,3 +57,24 @@ export function filterUnpostedOccurrences<T extends RecurringOccurrence>(
     return true;
   });
 }
+
+export type RecurringOccurrenceStatus = "posted" | "overdue" | "due" | "upcoming";
+
+/** Read-only classification; never posts or modifies a wallet. */
+export function classifyRecurringOccurrences<T extends RecurringOccurrence>(
+  rows: readonly T[],
+  postedKeys: ReadonlySet<string>,
+  asOf: string,
+): { row: T; key: string; status: RecurringOccurrenceStatus }[] {
+  if (!isValidCivilDate(asOf)) throw new Error("تاريخ الاستحقاق المرجعي غير صالح.");
+  const seen = new Set<string>();
+  const result: { row: T; key: string; status: RecurringOccurrenceStatus }[] = [];
+  for (const row of rows) {
+    const key = recurringOccurrenceKey(row);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const status = postedKeys.has(key) ? "posted" : row.date < asOf ? "overdue" : row.date === asOf ? "due" : "upcoming";
+    result.push({ row, key, status });
+  }
+  return result;
+}
