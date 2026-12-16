@@ -1,5 +1,5 @@
 import {test,expect} from "bun:test";
-import {projectFixedAsset,type FixedAssetTerms} from "./fixed-asset";
+import {projectFixedAsset,buildFixedAssetDepreciationSchedule,type FixedAssetTerms} from "./fixed-asset";
 const terms:FixedAssetTerms={costMinor:10001,residualMinor:1000,usefulMonths:3,method:"straight-line"};
 test("straight line releases rounding remainder at end of useful life",()=>{
  expect(projectFixedAsset(terms,0).bookValueMinor).toBe(10001);
@@ -26,4 +26,30 @@ test("invalid terms and amounts fail closed",()=>{
  }
  expect(()=>projectFixedAsset(terms,-1)).toThrow();
  expect(()=>projectFixedAsset(terms,1,-1)).toThrow();
+});
+
+test("full schedule agrees with point projections and releases every halala",()=>{
+ const candidates:FixedAssetTerms[]=[terms,{costMinor:999999,residualMinor:1234,usefulMonths:1200,method:"declining-balance",annualRateBps:1700}];
+ for(const t of candidates){
+  const rows=buildFixedAssetDepreciationSchedule(t);
+  expect(rows).toHaveLength(t.usefulMonths);
+  let sum=0;
+  for(const row of rows){
+   expect(row.depreciationMinor).toBeGreaterThanOrEqual(0);
+   sum+=row.depreciationMinor;
+   expect(row.accumulatedDepreciationMinor).toBe(sum);
+   expect(row.bookValueMinor).toBeGreaterThanOrEqual(t.residualMinor);
+   if(row.month<=3||row.month%100===0||row.month===t.usefulMonths){
+    const point=projectFixedAsset(t,row.month);
+    expect(row.accumulatedDepreciationMinor).toBe(point.accumulatedDepreciationMinor);
+    expect(row.bookValueMinor).toBe(point.bookValueMinor);
+   }
+  }
+  expect(sum).toBe(t.costMinor-t.residualMinor);
+  expect(rows.at(-1)?.bookValueMinor).toBe(t.residualMinor);
+ }
+});
+test("schedule rejects malformed terms before allocating any rows",()=>{
+ expect(()=>buildFixedAssetDepreciationSchedule({...terms,usefulMonths:1201})).toThrow();
+ expect(()=>buildFixedAssetDepreciationSchedule({...terms,method:"declining-balance",annualRateBps:0})).toThrow();
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -50,6 +50,9 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر �
 function OfflineRasd() {
   const [stage, setStage] = useState<Stage>("loading");
   const [tab, setTab] = useState<Tab>("home");
+  // Each screen starts at the top; a long form must not carry its scroll
+  // offset into the home dashboard or behind the fixed bottom navigation.
+  useLayoutEffect(() => { window.scrollTo({ top: 0, left: 0, behavior: "auto" }); }, [stage, tab]);
   const [file, setFile] = useState<RasdVaultFile | null>(null);
   const [deviceAccess, setDeviceAccess] = useState<DeviceUnlockProbe>({
     supported: false, enabled: false, matchesVault: false,
@@ -1014,9 +1017,11 @@ function OfflineRasd() {
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
-          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("fixed-assets")}}>الأصول الثابتة</button>
-          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("investments")}}>إدارة الاستثمارات</button>
           <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
+          <div className="module-shortcuts">
+            <button className="secondary" disabled={busy} onClick={()=>{clearDebtForm();setTab("fixed-assets")}}>الأصول الثابتة</button>
+            <button className="secondary" disabled={busy} onClick={()=>{clearDebtForm();setTab("investments")}}>إدارة الاستثمارات</button>
+          </div>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
         {tab === "fixed-assets" && <LocalFixedAssets ledger={ledger} busy={busy} today={today} fmt={fmt} onBack={()=>setTab("home")} onSave={async build=>{let saved=false;await action(async()=>{const current=opened.current?.ledger;if(!current)throw new Error("الخزنة مغلقة.");saved=await commit(setFixedAssetRegister(current,build(current.fixedAssets??[])),false);});if(!saved)throw new Error("لم يتم حفظ الأصل.");}}/>}

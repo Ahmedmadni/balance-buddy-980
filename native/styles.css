@@ -43,3 +43,6 @@ hr{border:0;border-top:1px solid var(--border);margin:26px 0}
 .bottom-tabs button.active{color:var(--accent);font-weight:700}
 footer{padding:16px;text-align:center;color:var(--muted);font-size:11px}
 @media(min-width:770px){.bottom-tabs{left:50%;transform:translateX(-50%);max-width:760px;border:1px solid var(--border);border-radius:20px 20px 0 0}.content{padding:26px 24px 120px}}
+
+.module-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 12px}
+.module-shortcuts button{min-width:0;white-space:normal;text-align:center;padding-inline:10px}
