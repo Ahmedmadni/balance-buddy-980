@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { emptyLedger, ledgerBalances, correctEntry, type LocalLedger } from "./ledger";
-import { prepareRecurringPosting, recurringEntryId, createRecurringPostingQueue, classifyRecurringOccurrencesFromLedger, prepareDueRecurringPosting } from "./recurring-posting";
+import { prepareRecurringPosting, recurringEntryId, createRecurringPostingQueue, classifyRecurringOccurrencesFromLedger, prepareDueRecurringPosting, prepareReviewedRecurringPosting } from "./recurring-posting";
 
 import { createVault, sealVault, unlockWithDeviceKey } from "./crypto";
 import { projectRecurringEntries, type RecurringTerms } from "./recurring-projection";
@@ -107,5 +107,40 @@ describe("recurring ledger-backed status and confirmation", () => {
   test("does not silently label missing-wallet rows or malformed duplicate rows payable", async () => {
     await expect(classifyRecurringOccurrencesFromLedger(base, [{ ...row, walletId: "missing" }], "2027-01-01")).rejects.toThrow();
     await expect(classifyRecurringOccurrencesFromLedger(base, [row, { ...row, amountMinor: 0 }], "2027-01-01")).rejects.toThrow();
+  });
+});
+
+describe("recurring confirmation binds the reviewed occurrence", () => {
+  const terms: RecurringTerms = { id: "rent", walletId: "w", kind: "expense", amountMinor: 100,
+    note: "Synthetic rent", firstDue: row.date, frequency: "monthly" };
+
+  test("rejects stale edits to amount, direction, wallet, category and note", () => {
+    const withWallet = { ...base, wallets: [...base.wallets, { ...base.wallets[0], id: "w2" }] };
+    const ledger: LocalLedger = { ...withWallet, schema: "rasd-ledger-v3", transfers: [],
+      categories: [{ id: "c", name: "Rent", kind: "expense", createdAt: stamp }] };
+    const review = projectRecurringEntries(ledger, terms, row.date, row.date)[0];
+    const edits: Partial<RecurringTerms>[] = [
+      { amountMinor: 200 }, { kind: "income" }, { walletId: "w2" },
+      { categoryId: "c" }, { note: "Changed rent" }, { id: "replacement" },
+      { firstDue: "2027-02-01" }, { pauses: [{ from: row.date }] },
+    ];
+    for (const edit of edits) {
+      expect(() => prepareReviewedRecurringPosting(ledger, { ...terms, ...edit }, review, row.date, stamp))
+        .toThrow("راجع بياناته");
+    }
+    expect(ledger.entries).toHaveLength(0);
+    expect(ledgerBalances(ledger).totalMinor).toBe(20000);
+  });
+
+  test("rejects future dates and posts a matching review only once", async () => {
+    const review = projectRecurringEntries(base, terms, row.date, row.date)[0];
+    expect(() => prepareReviewedRecurringPosting(base, terms, review, "2026-12-31", stamp))
+      .toThrow("لم يحن");
+    const first = await prepareReviewedRecurringPosting(base, terms, review, row.date, stamp);
+    const retry = await prepareReviewedRecurringPosting(first.ledger, terms, review, row.date, stamp);
+    expect(first.alreadyPosted).toBe(false);
+    expect(retry.alreadyPosted).toBe(true);
+    expect(retry.ledger.entries).toHaveLength(1);
+    expect(ledgerBalances(retry.ledger).totalMinor).toBe(9900);
   });
 });
