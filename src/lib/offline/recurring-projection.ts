@@ -1,60 +1,24 @@
 import { installmentCivilDate } from "./installment-terms";
 import { validateLedger, type LocalLedger, type LocalEntry } from "./ledger";
 
-export type RecurringFrequency = "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "semiannual" | "annual";
-export interface RecurringTerms {
-  id: string;
-  walletId: string;
-  kind: LocalEntry["kind"];
-  amountMinor: number;
-  note: string;
-  categoryId?: string;
-  firstDue: string;
-  endDue?: string;
-  frequency: RecurringFrequency;
-  /** Maximum occurrences from firstDue, not from the preview window. */
-  maxOccurrences?: number;
-  /** Optional multiplier of the selected frequency. */
-  interval?: number;
-  /** Inclusive pause start and exclusive resume date; omitted resume means indefinite. */
-  pauses?: readonly { from: string; resumeOn?: string }[];
-}
+import { validateRecurringTerms, type RecurringTerms } from "./recurring-terms";
+export type { RecurringTerms, RecurringFrequency } from "./recurring-terms";
 const DAY = 86_400_000;
 
 /** A projection is never a posted transaction. No implicit writes or cash effects. */
-export function projectRecurringEntries(ledger: LocalLedger, terms: RecurringTerms,
+export function projectRecurringEntries(ledger: LocalLedger, input: RecurringTerms,
   from: string, through: string) {
   const current = validateLedger(ledger);
-  if (typeof terms.id !== "string" || !terms.id.trim() || terms.id.length > 180 ||
-      !current.wallets.some(w=>w.id===terms.walletId) ||
-      (terms.kind !== "income" && terms.kind !== "expense") ||
-      !Number.isSafeInteger(terms.amountMinor) || terms.amountMinor < 1 ||
-      terms.amountMinor > 100_000_000_000_00 ||
-      typeof terms.note !== "string" || terms.note.length > 400)
-    throw new Error("شروط العملية الدورية غير صالحة.");
-  if (terms.categoryId !== undefined && !current.categories?.some(c=>c.id===terms.categoryId && c.kind===terms.kind))
-    throw new Error("تصنيف العملية الدورية غير صالح.");
-  if (!["daily", "weekly", "biweekly", "monthly", "quarterly", "semiannual", "annual"].includes(terms.frequency))
-    throw new Error("تكرار غير صالح.");
-  if (terms.maxOccurrences !== undefined && (!Number.isSafeInteger(terms.maxOccurrences) || terms.maxOccurrences < 1))
-    throw new Error("عدد مرات التكرار غير صالح.");
-  const interval = terms.interval === undefined ? 1 : terms.interval;
-  if (!Number.isSafeInteger(interval) || interval < 1 || interval > 3660)
-    throw new Error("فاصل التكرار غير صالح.");
-  const anchor = installmentCivilDate(terms.firstDue);
+  const {terms,anchor,endDueTime,interval,pauseWindows:pauses}=validateRecurringTerms(input,{
+    walletIds:new Set(current.wallets.map(wallet=>wallet.id)),
+    categoryKinds:new Map((current.categories??[]).map(category=>[category.id,category.kind])),
+  });
   const first = installmentCivilDate(from).getTime();
   const last = installmentCivilDate(through).getTime();
-  const stop = terms.endDue === undefined ? last : Math.min(last, installmentCivilDate(terms.endDue).getTime());
-  if (last < first || (terms.endDue !== undefined && terms.endDue < terms.firstDue))
-    throw new Error("نطاق العملية الدورية غير صالح.");
+  const stop = endDueTime === undefined ? last : Math.min(last, endDueTime);
+  if (last < first) throw new Error("نطاق العملية الدورية غير صالح.");
   // Bound previews to 10 years to avoid unbounded output or expensive enumeration.
   if (last-first > 3660*DAY) throw new Error("نطاق المعاينة يتجاوز عشر سنوات.");
-  const pauses = (terms.pauses ?? []).map(pause => {
-    const start = installmentCivilDate(pause.from).getTime();
-    const resume = pause.resumeOn === undefined ? Infinity : installmentCivilDate(pause.resumeOn).getTime();
-    if (resume <= start) throw new Error("نطاق إيقاف التكرار غير صالح.");
-    return { start, resume };
-  });
   const rows: { templateId: string; date: string; walletId: string; kind: LocalEntry["kind"]; amountMinor: number; note: string; categoryId?: string }[] = [];
   const push = (date: Date) => {
     const time = date.getTime();
