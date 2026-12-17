@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { emptyLedger, ledgerBalances, type LocalLedger } from "./ledger";
-import { prepareRecurringPosting, recurringEntryId, createRecurringPostingQueue } from "./recurring-posting";
+import { emptyLedger, ledgerBalances, correctEntry, type LocalLedger } from "./ledger";
+import { prepareRecurringPosting, recurringEntryId, createRecurringPostingQueue, classifyRecurringOccurrencesFromLedger, prepareDueRecurringPosting } from "./recurring-posting";
+
+import { createVault, sealVault, unlockWithDeviceKey } from "./crypto";
+import { projectRecurringEntries, type RecurringTerms } from "./recurring-projection";
 
 const stamp = "2027-01-01T00:00:00Z";
 const base: LocalLedger = {...emptyLedger(), wallets:[{id:"w",name:"Synthetic",openingMinor:10000,createdAt:stamp}]};
@@ -42,4 +45,67 @@ test("concurrent retries commit once and a failed write does not poison queue", 
   expect(await Promise.all([post(row,stamp),post(row,stamp)])).toEqual([false,true]);
   expect(writes).toBe(1);
   expect(current.entries.length).toBe(1);
+});
+
+// The preview reads actual encrypted ledger entries, not a separate in-memory
+// list of raw occurrence keys that would be lost after app restart.
+describe("recurring ledger-backed status and confirmation", () => {
+  const terms: RecurringTerms = { id: "rent", walletId: "w", kind: "expense", amountMinor: 100,
+    note: "Synthetic rent", firstDue: "2027-01-01", frequency: "monthly" };
+
+  test("posted status survives encryption, reopening and a changed projected amount", async () => {
+    const created = await createVault("synthetic-test-password");
+    try {
+      const snapshot = await prepareDueRecurringPosting(base, terms, "2027-01-01", "2027-01-01", stamp);
+      const file = await sealVault(created.file, created.keyBytes, snapshot.ledger);
+      const reopened = await unlockWithDeviceKey(file, created.keyBytes);
+      try {
+        const rows = projectRecurringEntries(reopened.ledger, { ...terms, amountMinor: 200 }, "2027-01-01", "2027-04-01");
+        const statuses = await classifyRecurringOccurrencesFromLedger(reopened.ledger, [...rows, rows[0]], "2027-03-01");
+        expect(statuses.map(item => item.status)).toEqual(["posted", "overdue", "due", "upcoming"]);
+        expect(ledgerBalances(reopened.ledger).totalMinor).toBe(9900);
+        const retry = await prepareDueRecurringPosting(reopened.ledger, { ...terms, amountMinor: 200 }, "2027-01-01", "2027-03-01", stamp);
+        expect(retry.alreadyPosted).toBe(true);
+        expect(retry.ledger.entries).toHaveLength(1);
+      } finally { reopened.keyBytes.fill(0); }
+    } finally { created.keyBytes.fill(0); }
+  });
+
+  test("future, paused, off-schedule and exhausted requests cannot create a movement", async () => {
+    await expect(prepareDueRecurringPosting(base, terms, "2027-02-01", "2027-01-31", stamp)).rejects.toThrow();
+    await expect(prepareDueRecurringPosting(base, terms, "2027-01-02", "2027-02-01", stamp)).rejects.toThrow();
+    await expect(prepareDueRecurringPosting(base, { ...terms, pauses: [{ from: "2027-01-01" }] }, "2027-01-01", "2027-02-01", stamp)).rejects.toThrow();
+    await expect(prepareDueRecurringPosting(base, { ...terms, maxOccurrences: 1 }, "2027-02-01", "2027-02-01", stamp)).rejects.toThrow();
+    expect(base.entries).toHaveLength(0);
+  });
+
+  test("rejects a corrected entry that conflicts with the deterministic identity", async () => {
+    const prepared = await prepareRecurringPosting(base, row, stamp);
+    const conflicted = correctEntry(prepared.ledger, prepared.ledger.entries[0].id, {
+      ...row, date: "2027-01-02",
+    });
+    await expect(classifyRecurringOccurrencesFromLedger(conflicted, [row], "2027-01-01")).rejects.toThrow();
+    await expect(prepareRecurringPosting(conflicted, row, stamp)).rejects.toThrow();
+  });
+
+  test("rejects ambiguous normalized wallet identifiers instead of collapsing distinct wallets", async () => {
+    const another = { ...base, wallets: [...base.wallets, { ...base.wallets[0], id: " w " }] };
+    await expect(classifyRecurringOccurrencesFromLedger(another, [row, { ...row, walletId: " w " }], "2027-01-01")).rejects.toThrow();
+  });
+
+  test("captures the request before asynchronous hashing", async () => {
+    const mutable = { ...row };
+    const pending = prepareRecurringPosting(base, mutable, stamp);
+    mutable.amountMinor = 9000;
+    mutable.date = "2027-02-01";
+    const prepared = await pending;
+    expect(prepared.ledger.entries[0].amountMinor).toBe(row.amountMinor);
+    expect(prepared.ledger.entries[0].date).toBe(row.date);
+    expect(prepared.ledger.entries[0].id).toBe(await recurringEntryId(row));
+  });
+
+  test("does not silently label missing-wallet rows or malformed duplicate rows payable", async () => {
+    await expect(classifyRecurringOccurrencesFromLedger(base, [{ ...row, walletId: "missing" }], "2027-01-01")).rejects.toThrow();
+    await expect(classifyRecurringOccurrencesFromLedger(base, [row, { ...row, amountMinor: 0 }], "2027-01-01")).rejects.toThrow();
+  });
 });
