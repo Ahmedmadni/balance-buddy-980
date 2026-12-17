@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { computeWalletBalance } from "@/lib/wallet-balance";
 import { WalletTransferForm } from "@/components/WalletTxForm";
 import { IncomeForm } from "@/components/IncomeForm";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 export const Route = createFileRoute("/_authenticated/app/wallets")({
   head: () => ({ meta: [{ title: "المحافظ — رصد" }] }),
@@ -49,7 +50,7 @@ function WalletsPage() {
     if (qs?.new) navigate({ to: "/app/wallets", search: {}, replace: true });
   }, [qs?.new, navigate]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["wallets-list"],
     queryFn: async () => {
       const [wRes, eRes, tRes] = await Promise.all([
@@ -57,6 +58,8 @@ function WalletsPage() {
         supabase.from("expenses").select("wallet_id,amount,currency,spent_at"),
         supabase.from("wallet_transactions").select("wallet_id,kind,amount,happened_at"),
       ]);
+      const failed = [wRes, eRes, tRes].find((res) => res.error);
+      if (failed?.error) throw failed.error;
       return { wallets: wRes.data ?? [], expenses: eRes.data ?? [], txs: (tRes.data ?? []) as any[] };
     },
   });
@@ -132,7 +135,9 @@ function WalletsPage() {
       </div>
 
       {isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2">{[1,2].map(i => <div key={i} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div>
+        <div role="status" className="grid gap-3 sm:grid-cols-2"><span className="sr-only">جارٍ تحميل المحافظ...</span>{[1,2].map(i => <div key={i} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div>
+      ) : isError || !data ? (
+        <QueryErrorState message="تعذر تحميل المحافظ والحسابات" onRetry={() => void refetch()} retrying={isFetching} />
       ) : wallets.length === 0 ? (
         <EmptyState />
       ) : (

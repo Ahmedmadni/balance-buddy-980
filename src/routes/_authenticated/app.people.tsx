@@ -12,6 +12,7 @@ import { PersonTxForm, kindSign } from "@/components/PersonTxForm";
 import { PersonStatementDrawer } from "@/components/PersonStatementDrawer";
 import { AdSlot } from "@/components/ads/AdSlot";
 import { normalizeContactName } from "@/lib/contacts/encoding";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 export const Route = createFileRoute("/_authenticated/app/people")({
   head: () => ({ meta: [{ title: "الديون — رصد" }] }),
@@ -47,7 +48,7 @@ function PeoplePage() {
     }
   }, [qs?.new, navigate]);
 
-  const { data: rows, isLoading } = useQuery({
+  const { data: rows, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["person_ledger"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -154,7 +155,9 @@ function PeoplePage() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">{[1,2,3].map(i => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>
+        <div role="status" className="space-y-2"><span className="sr-only">جارٍ تحميل الديون...</span>{[1,2,3].map(i => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>
+      ) : isError ? (
+        <QueryErrorState message="تعذر تحميل سجل الديون" onRetry={() => void refetch()} retrying={isFetching} />
       ) : filtered.length === 0 ? (
         <EmptyState onAdd={() => setOpenNew(true)} />
       ) : (

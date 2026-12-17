@@ -16,6 +16,7 @@ import * as XLSX from "xlsx";
 import { FadeIn } from "@/components/motion/FadeIn";
 import { AdSlot } from "@/components/ads/AdSlot";
 import { Fragment } from "react";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 export const Route = createFileRoute("/_authenticated/app/transactions")({
   head: () => ({ meta: [{ title: "العمليات — رصد" }] }),
@@ -42,18 +43,20 @@ function TransactionsPage() {
   const [accountId, setAccountId] = useState<string>("all");
   const [personId, setPersonId] = useState<string>("all");
 
-  const { data: refs } = useQuery({
+  const { data: refs, isError: refsError, isFetching: refsFetching, refetch: refetchRefs } = useQuery({
     queryKey: ["tx-refs"],
     queryFn: async () => {
       const [w, c] = await Promise.all([
         supabase.from("wallets").select("id,name,currency,color"),
         supabase.from("contacts").select("id,name"),
       ]);
+      const failed = [w, c].find((res) => res.error);
+      if (failed?.error) throw failed.error;
       return { wallets: w.data ?? [], contacts: c.data ?? [] };
     },
   });
 
-  const { data: rows = [], isFetching, refetch } = useQuery({
+  const { data: rows = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["transactions", from, to, type, accountId, personId],
     queryFn: async () => {
       let q = supabase.from("transactions")
@@ -123,13 +126,19 @@ function TransactionsPage() {
       </div>
 
       {/* KPI row */}
-      <FadeIn>
-        <div className="grid grid-cols-3 gap-2">
-          <KpiMini label="دخل" tone="emerald" map={totals.inc} />
-          <KpiMini label="مصروف" tone="rose" map={totals.exp} />
-          <KpiMini label="صافي" tone="sky" map={totals.net} signed />
-        </div>
-      </FadeIn>
+      {!isLoading && !isError && (
+        <FadeIn>
+          <div className="grid grid-cols-3 gap-2">
+            <KpiMini label="دخل" tone="emerald" map={totals.inc} />
+            <KpiMini label="مصروف" tone="rose" map={totals.exp} />
+            <KpiMini label="صافي" tone="sky" map={totals.net} signed />
+          </div>
+        </FadeIn>
+      )}
+
+      {refsError && (
+        <QueryErrorState message="تعذر تحميل الحسابات وجهات الاتصال" onRetry={() => void refetchRefs()} retrying={refsFetching} />
+      )}
 
       {/* Filters */}
       <div className="rounded-2xl border bg-card p-4 space-y-3 no-print">
@@ -181,10 +190,14 @@ function TransactionsPage() {
 
       {/* List */}
       <div className="rounded-2xl border bg-card divide-y">
-        {rows.length === 0 && (
+        {isLoading ? (
+          <div role="status" className="p-10 text-center text-sm text-muted-foreground">جارٍ تحميل العمليات...</div>
+        ) : isError ? (
+          <div className="p-3"><QueryErrorState message="تعذر تحميل العمليات" onRetry={() => void refetch()} retrying={isFetching} /></div>
+        ) : rows.length === 0 ? (
           <div className="p-10 text-center text-sm text-muted-foreground">لا توجد عمليات في هذه الفترة</div>
-        )}
-        {(rows as any[]).map((r, idx) => {
+        ) : null}
+        {!isLoading && !isError && (rows as any[]).map((r, idx) => {
           const m = TYPE_META[r.type as keyof typeof TYPE_META];
           const Icon = m?.icon ?? Equal;
           const sign = r.direction === "in" ? "+" : r.direction === "out" ? "−" : "";

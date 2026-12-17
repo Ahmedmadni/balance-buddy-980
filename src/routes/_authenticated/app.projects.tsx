@@ -12,6 +12,7 @@ import { Progress } from "@/components/ui/progress";
 import { Plus, FolderKanban } from "lucide-react";
 import { CURRENCIES, formatMoney } from "@/lib/format";
 import { toast } from "sonner";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 export const Route = createFileRoute("/_authenticated/app/projects")({
   head: () => ({ meta: [{ title: "المشاريع — رصد" }] }),
@@ -22,13 +23,15 @@ function ProjectsPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["projects-with-totals"],
     queryFn: async () => {
       const [pRes, eRes] = await Promise.all([
         supabase.from("projects").select("*").order("created_at", { ascending: false }),
         supabase.from("expenses").select("project_id, amount, currency"),
       ]);
+      const failed = [pRes, eRes].find((res) => res.error);
+      if (failed?.error) throw failed.error;
       return { projects: pRes.data ?? [], expenses: eRes.data ?? [] };
     },
   });
@@ -57,8 +60,10 @@ function ProjectsPage() {
       </div>
 
       {isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2">{[1,2].map(i => <div key={i} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div>
-      ) : (data?.projects ?? []).length === 0 ? (
+        <div role="status" className="grid gap-3 sm:grid-cols-2"><span className="sr-only">جارٍ تحميل المشاريع...</span>{[1,2].map(i => <div key={i} className="h-32 animate-pulse rounded-2xl bg-muted" />)}</div>
+      ) : isError || !data ? (
+        <QueryErrorState message="تعذر تحميل المشاريع" onRetry={() => void refetch()} retrying={isFetching} />
+      ) : data.projects.length === 0 ? (
         <div className="rounded-2xl border bg-card p-10 text-center">
           <FolderKanban className="mx-auto h-10 w-10 text-muted-foreground" />
           <p className="mt-3 text-sm text-muted-foreground">لا توجد مشاريع بعد — أنشئ واحداً لمتابعة مصاريف خاصة</p>

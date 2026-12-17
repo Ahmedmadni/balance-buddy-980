@@ -23,6 +23,7 @@ import { InvestmentPerformanceTab } from "@/components/InvestmentPerformanceTab"
 import { AssetZakatTab } from "@/components/AssetZakatTab";
 import { computeDepreciation, type DepreciationProfile } from "@/lib/assets/depreciation";
 import { isDepreciable, defaultsFor } from "@/lib/assets/depreciation-defaults";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 
 export const Route = createFileRoute("/_authenticated/app/investments")({
@@ -87,7 +88,7 @@ function InvestmentsPage() {
   const [sort, setSort] = useState<"recent" | "value_desc" | "value_asc" | "pnl_desc" | "name">("recent");
   const [groupByType, setGroupByType] = useState(true);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["investments-list"],
     queryFn: async () => {
       const [iRes, tRes, wRes, dRes] = await Promise.all([
@@ -96,6 +97,8 @@ function InvestmentsPage() {
         supabase.from("wallets").select("*").order("created_at"),
         supabase.from("depreciation_profiles").select("*").eq("is_active", true),
       ]);
+      const failed = [iRes, tRes, wRes, dRes].find((res) => res.error);
+      if (failed?.error) throw failed.error;
       return { items: iRes.data ?? [], txs: (tRes.data ?? []) as any[], wallets: wRes.data ?? [], depreciationProfiles: (dRes.data ?? []) as any[] };
     },
   });
@@ -240,8 +243,9 @@ function InvestmentsPage() {
       </div>
 
       {(() => {
-        if (isLoading) return <div className="space-y-2">{[1,2].map(i => <div key={i} className="h-24 animate-pulse rounded-2xl bg-muted" />)}</div>;
-        const all = data?.items ?? [];
+        if (isLoading) return <div role="status" className="space-y-2"><span className="sr-only">جارٍ تحميل الأصول والاستثمارات...</span>{[1,2].map(i => <div key={i} className="h-24 animate-pulse rounded-2xl bg-muted" />)}</div>;
+        if (isError || !data) return <QueryErrorState message="تعذر تحميل الأصول والاستثمارات" onRetry={() => void refetch()} retrying={isFetching} />;
+        const all = data.items;
         if (all.length === 0) {
           return (
             <div className="rounded-2xl border bg-card p-10 text-center">

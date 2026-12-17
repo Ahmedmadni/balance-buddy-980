@@ -17,6 +17,7 @@ import {
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 export const Route = createFileRoute("/_authenticated/app/events")({
   head: () => ({ meta: [{ title: "الأحداث القادمة — رصد" }] }),
@@ -31,7 +32,7 @@ const EVENT_TYPES: EventType[] = [
 
 function EventsPage() {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["upcoming-events"],
     queryFn: () => computeUpcomingEvents({ horizonDays: 365 }),
   });
@@ -74,6 +75,9 @@ function EventsPage() {
         <Button onClick={() => setOpenNew(true)}><Plus className="h-4 w-4 ml-1" /> حدث جديد</Button>
       </div>
 
+      {isError ? (
+        <QueryErrorState message="تعذر تحميل الأحداث والتذكيرات" onRetry={() => void refetch()} retrying={isFetching} />
+      ) : (
       <Tabs defaultValue="overdue" className="space-y-4">
         <TabsList className="bg-card border rounded-2xl p-1">
           {sections.map((s) => {
@@ -104,6 +108,7 @@ function EventsPage() {
           <NotificationCenter />
         </TabsContent>
       </Tabs>
+      )}
 
       <NewEventDialog open={openNew} onOpenChange={setOpenNew} onCreated={() => qc.invalidateQueries({ queryKey: ["upcoming-events"] })} />
     </div>
@@ -111,7 +116,7 @@ function EventsPage() {
 }
 
 function EventList({ events, loading, onDone, onDelete }: { events: UpcomingEvent[]; loading: boolean; onDone: (id: string) => void; onDelete: (id: string) => void; }) {
-  if (loading) return <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-16 rounded-2xl bg-muted/40 animate-pulse" />)}</div>;
+  if (loading) return <div role="status" className="space-y-2"><span className="sr-only">جارٍ تحميل الأحداث...</span>{Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-16 rounded-2xl bg-muted/40 animate-pulse" />)}</div>;
   if (events.length === 0) return (
     <div className="rounded-3xl border-2 border-dashed border-border p-12 text-center text-sm text-muted-foreground">
       <CalendarClock className="mx-auto mb-2 h-6 w-6" /> لا توجد أحداث في هذه الفترة

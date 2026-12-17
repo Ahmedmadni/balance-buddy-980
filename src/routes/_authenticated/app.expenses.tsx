@@ -14,6 +14,7 @@ import { CURRENCIES, formatMoney, formatDate, todayISO } from "@/lib/format";
 import { toast } from "sonner";
 import { AttachmentUploader } from "@/components/AttachmentUploader";
 import { ContactPicker } from "@/components/ContactPicker";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 
 export const Route = createFileRoute("/_authenticated/app/expenses")({
@@ -34,7 +35,7 @@ function ExpensesPage() {
     }
   }, [search?.new, navigate]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["expenses-list"],
     queryFn: async () => {
       const [eRes, cRes, pRes, wRes, opexRes, invRes] = await Promise.all([
@@ -45,6 +46,8 @@ function ExpensesPage() {
         supabase.from("investment_transactions").select("id,investment_id,amount,currency,happened_at,notes,wallet_id,tx_class").eq("tx_class", "opex").order("happened_at", { ascending: false }).limit(200),
         supabase.from("investments").select("id,name,asset_kind,type"),
       ]);
+      const failed = [eRes, cRes, pRes, wRes, opexRes, invRes].find((res) => res.error);
+      if (failed?.error) throw failed.error;
       return {
         expenses: eRes.data ?? [],
         categories: cRes.data ?? [],
@@ -62,7 +65,7 @@ function ExpensesPage() {
   });
 
   // Use allocations for the current month total
-  const { data: monthAlloc } = useQuery({
+  const { data: monthAlloc, isLoading: monthAllocLoading, isError: monthAllocError, isFetching: monthAllocFetching, refetch: refetchMonthAlloc } = useQuery({
     queryKey: ["expense-month-alloc"],
     queryFn: async () => {
       const ms = new Date(); ms.setDate(1);
@@ -129,7 +132,7 @@ function ExpensesPage() {
         </Dialog>
       </div>
 
-      {noWallets && (
+      {!isLoading && !isError && noWallets && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
           <div className="font-semibold mb-1">أنشئ محفظة أولاً</div>
           <div className="text-muted-foreground mb-3">يجب ربط كل مصروف بمحفظة (نقد/بنكية/أصل).</div>
@@ -144,7 +147,14 @@ function ExpensesPage() {
           <div className="text-sm text-muted-foreground">إجمالي مصاريف هذا الشهر <span className="text-[10px]">(بحسب التوزيع الشهري)</span></div>
         </div>
         <div className="mt-3 space-y-1">
-          {Object.keys(monthAlloc ?? {}).length === 0
+          {monthAllocLoading ? (
+            <div role="status" className="text-sm text-muted-foreground">جارٍ تحميل ملخص مصاريف الشهر...</div>
+          ) : monthAllocError ? (
+            <div role="alert" className="flex items-center justify-between gap-3 text-sm">
+              <span>تعذر تحميل ملخص مصاريف الشهر</span>
+              <Button variant="outline" size="sm" onClick={() => void refetchMonthAlloc()} disabled={monthAllocFetching}>إعادة المحاولة</Button>
+            </div>
+          ) : Object.keys(monthAlloc ?? {}).length === 0
             ? <div className="text-2xl font-bold text-muted-foreground/60">لا توجد مصاريف</div>
             : Object.entries(monthAlloc ?? {}).map(([c, v]) => (<div key={c} className="text-xl font-bold tabular-nums">{formatMoney(v as number, c)}</div>))}
         </div>
@@ -167,7 +177,9 @@ function ExpensesPage() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">{[1,2,3].map(i => <div key={i} className="h-16 animate-pulse rounded-xl bg-muted" />)}</div>
+        <div role="status" className="space-y-2"><span className="sr-only">جارٍ تحميل المصاريف...</span>{[1,2,3].map(i => <div key={i} className="h-16 animate-pulse rounded-xl bg-muted" />)}</div>
+      ) : isError || !data ? (
+        <QueryErrorState message="تعذر تحميل المصاريف" onRetry={() => void refetch()} retrying={isFetching} />
       ) : merged.length === 0 ? (
         <div className="rounded-2xl border bg-card p-10 text-center text-muted-foreground">لا توجد مصاريف بعد</div>
       ) : (

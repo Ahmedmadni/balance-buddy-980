@@ -14,6 +14,7 @@ import { ContactImportButton } from "@/components/ContactImportButton";
 import { cn } from "@/lib/utils";
 import { normalizeContactName } from "@/lib/contacts/encoding";
 import { deleteContacts, mapContactError, repairEncodedContactNames } from "@/lib/contacts/service";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 export const Route = createFileRoute("/_authenticated/app/contacts")({
   head: () => ({ meta: [{ title: "جهات الاتصال — رصد" }] }),
@@ -29,7 +30,7 @@ function ContactsPage() {
   const [editing, setEditing] = useState<Contact | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const { data: contacts = [], isLoading } = useQuery({
+  const { data: contacts = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["contacts"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -123,7 +124,7 @@ function ContactsPage() {
       </div>
 
 
-      {!isLoading && filtered.length > 0 && (
+      {!isLoading && !isError && filtered.length > 0 && (
         <div className="flex items-center justify-between gap-2 rounded-2xl border bg-card p-2.5">
           <Button
             variant="ghost"
@@ -154,7 +155,9 @@ function ContactsPage() {
       )}
 
       {isLoading ? (
-        <div className="space-y-2">{[1,2,3].map(i => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>
+        <div role="status" className="space-y-2"><span className="sr-only">جارٍ تحميل جهات الاتصال...</span>{[1,2,3].map(i => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>
+      ) : isError ? (
+        <QueryErrorState message="تعذر تحميل جهات الاتصال" onRetry={() => void refetch()} retrying={isFetching} />
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl border bg-card p-10 text-center">
           <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent">

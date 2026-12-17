@@ -12,6 +12,7 @@ import { Plus, Trash2, Repeat, Zap, CalendarClock, Pencil } from "lucide-react";
 import { CURRENCIES, formatMoney, formatDate, todayISO } from "@/lib/format";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { QueryErrorState } from "@/components/QueryErrorState";
 
 export const Route = createFileRoute("/_authenticated/app/recurring")({
   head: () => ({ meta: [{ title: "المصاريف الدورية — رصد" }] }),
@@ -40,7 +41,7 @@ function RecurringPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["recurring-list"],
     queryFn: async () => {
       const [rRes, cRes, pRes, wRes, conRes] = await Promise.all([
@@ -50,6 +51,8 @@ function RecurringPage() {
         supabase.from("wallets").select("*").order("created_at"),
         supabase.from("contacts").select("id,name").order("name"),
       ]);
+      const failed = [rRes, cRes, pRes, wRes, conRes].find((res) => res.error);
+      if (failed?.error) throw failed.error;
       return { items: rRes.data ?? [], categories: cRes.data ?? [], projects: pRes.data ?? [], wallets: wRes.data ?? [], contacts: conRes.data ?? [] };
     },
   });
@@ -137,7 +140,9 @@ function RecurringPage() {
       )}
 
       {isLoading ? (
-        <div className="space-y-2">{[1,2,3].map(i => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>
+        <div role="status" className="space-y-2"><span className="sr-only">جارٍ تحميل المصاريف الدورية...</span>{[1,2,3].map(i => <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />)}</div>
+      ) : isError || !data ? (
+        <QueryErrorState message="تعذر تحميل المصاريف الدورية" onRetry={() => void refetch()} retrying={isFetching} />
       ) : items.length === 0 ? (
         <div className="rounded-2xl border bg-card p-10 text-center">
           <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent"><Repeat className="h-6 w-6 text-accent-foreground" /></div>
