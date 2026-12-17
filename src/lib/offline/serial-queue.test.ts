@@ -52,21 +52,26 @@ describe("production serialized vault admission", () => {
     expect(promoted).toBe(1);
   });
 
-  test("an admitted durable transaction is allowed to finish after lock; stale UI adoption remains a caller responsibility", async () => {
+  test("an admitted durable transaction finishes after lock without allowing stale UI adoption", async () => {
     const queue = createSerialQueue();
     let locked = false;
     let durableWrites = 0;
     let adopted = false;
+    const started = deferred();
+    const finish = deferred();
     const transaction = enqueueAuthorized(
       queue, () => !locked,
       async () => {
+        started.release();
         durableWrites++;
-        await Promise.resolve();
+        await finish.promise;
         durableWrites++;
       },
       "انتهت جلسة الحفظ.",
     );
+    await started.promise;
     locked = true;
+    finish.release();
     await transaction;
     if (!locked) adopted = true;
     expect(durableWrites).toBe(2);
