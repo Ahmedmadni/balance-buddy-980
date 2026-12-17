@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رصد | تجربة العمليات الدورية</title>
+<style>
+body{background:#edf4f2;color:#172d2d;margin:0;font:1rem/1.65 system-ui,sans-serif}
+main{max-width:38rem;margin:clamp(1rem,8vh,5rem) auto;padding:1.5rem;border-radius:1rem;background:white}
+h1{line-height:1.25}button,input{font:inherit;padding:.5rem .8rem;margin:.25rem;border:1px solid #446769;border-radius:.5rem}
+button{background:#015f58;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+.output{padding:.6rem;background:#edf4f2;border-radius:.5rem}label{display:block}
+</style></head>
+<body><main>
+<h1>تجربة تأكيد مصروف دوري</h1>
+<p>بيانات وهمية فقط. البداية من ١٬٠٠٠ ريال. لا حساب ولا اتصال ولا حفظ؛ إعادة تحميل الصفحة تبدأ تجربة جديدة.</p>
+<p>موعد تجريبي: <time datetime="2027-01-01">١ يناير ٢٠٢٧</time></p>
+<label for="amount">المبلغ الحالي (ريال صحيح)</label>
+<input id="amount" type="number" min="1" max="1000" step="1" value="100" required>
+<div><button id="review">راجع المصروف</button><button id="confirm" disabled>أكد التسجيل</button></div>
+<p id="reviewed" class="output">لم تتم المراجعة.</p>
+<p id="message" role="status" aria-live="polite"></p>
+<p>الرصيد التجريبي: <output id="balance">1000</output> ريال. الحركات المسجلة: <output id="count">0</output>.</p>
+<p>لتجربة الحماية، غيّر المبلغ بعد المراجعة ثم أكد. ولتجربة منع التكرار، أكد نفس المراجعة مرتين.</p>
+</main><!-- INLINE_APP --></body></html>
