@@ -27,6 +27,7 @@ export type Database = {
           user_id: string
           valuation_date: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           currency?: string
@@ -81,6 +82,7 @@ export type Database = {
           size_bytes: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           entity_id: string
@@ -117,6 +119,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -149,6 +152,7 @@ export type Database = {
           tags: string[] | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -183,6 +187,7 @@ export type Database = {
           paid_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -233,6 +238,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           contact_id?: string | null
@@ -287,6 +293,7 @@ export type Database = {
           useful_life_months: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -344,6 +351,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           base_currency?: string
           created_at?: string
@@ -374,6 +382,7 @@ export type Database = {
           period: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -425,6 +434,7 @@ export type Database = {
           user_id: string
           wallet_id: string | null
         }
+        ComputedFields: never
         Insert: {
           allocation_kind?: string
           amount: number
@@ -516,6 +526,7 @@ export type Database = {
           user_id: string
           wallet_id: string | null
         }
+        ComputedFields: never
         Insert: {
           affects_wallet?: boolean
           amount: number
@@ -587,7 +598,7 @@ export type Database = {
           current_value: number
           id: string
           is_zakatable: boolean
-          meta: Json
+          meta: NonNullable<Json>
           name: string
           nisab_reached_at: string | null
           notes: string | null
@@ -606,6 +617,7 @@ export type Database = {
           user_id: string
           wallet_id: string | null
         }
+        ComputedFields: never
         Insert: {
           acquired_at?: string | null
           asset_kind?: string | null
@@ -615,7 +627,7 @@ export type Database = {
           current_value?: number
           id?: string
           is_zakatable?: boolean
-          meta?: Json
+          meta?: NonNullable<Json>
           name: string
           nisab_reached_at?: string | null
           notes?: string | null
@@ -643,7 +655,7 @@ export type Database = {
           current_value?: number
           id?: string
           is_zakatable?: boolean
-          meta?: Json
+          meta?: NonNullable<Json>
           name?: string
           nisab_reached_at?: string | null
           notes?: string | null
@@ -711,6 +723,7 @@ export type Database = {
           user_id: string
           wallet_id: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           contact_id?: string | null
@@ -785,6 +798,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -816,6 +830,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           budget?: number | null
           color?: string | null
@@ -865,6 +880,7 @@ export type Database = {
           user_id: string
           wallet_id: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           auto_post?: boolean
@@ -949,13 +965,14 @@ export type Database = {
           entity_type: string | null
           event_type: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           priority: string
           status: string
           title: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -964,7 +981,7 @@ export type Database = {
           entity_type?: string | null
           event_type: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           priority?: string
           status?: string
           title: string
@@ -979,7 +996,7 @@ export type Database = {
           entity_type?: string | null
           event_type?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           priority?: string
           status?: string
           title?: string
@@ -1002,7 +1019,7 @@ export type Database = {
           direction: Database["public"]["Enums"]["txn_direction"]
           happened_at: string
           id: string
-          meta: Json
+          meta: NonNullable<Json>
           notes: string | null
           person_id: string | null
           person_name: string | null
@@ -1013,6 +1030,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id?: string | null
           affects_balance?: boolean
@@ -1026,7 +1044,7 @@ export type Database = {
           direction: Database["public"]["Enums"]["txn_direction"]
           happened_at?: string
           id?: string
-          meta?: Json
+          meta?: NonNullable<Json>
           notes?: string | null
           person_id?: string | null
           person_name?: string | null
@@ -1050,7 +1068,7 @@ export type Database = {
           direction?: Database["public"]["Enums"]["txn_direction"]
           happened_at?: string
           id?: string
-          meta?: Json
+          meta?: NonNullable<Json>
           notes?: string | null
           person_id?: string | null
           person_name?: string | null
@@ -1103,6 +1121,7 @@ export type Database = {
           user_id: string
           wallet_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category_id?: string | null
@@ -1207,6 +1226,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -1243,6 +1263,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -1298,6 +1319,7 @@ export type Database = {
           user_id: string
           zakat_amount: number
         }
+        ComputedFields: never
         Insert: {
           base_amount: number
           base_currency?: string | null
@@ -1370,6 +1392,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           annual_date_type?: string
           annual_date_value?: string
@@ -1426,6 +1449,7 @@ export type Database = {
           type: Database["public"]["Enums"]["txn_type"] | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "transactions_account_id_fkey"
@@ -1450,7 +1474,7 @@ export type Database = {
         Args: { p_operation_id: string }
         Returns: Json
       }
-      export_user_backup: { Args: never; Returns: Json }
+      export_user_backup: { Args: Record<PropertyKey, never>; Returns: Json }
       get_restore_operation_status: {
         Args: { p_operation_id: string }
         Returns: Json
