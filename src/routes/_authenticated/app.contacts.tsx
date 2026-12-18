@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -210,6 +210,7 @@ function ContactsPage() {
 }
 
 function ContactForm({ editing, onDone }: { editing: Contact | null; onDone: () => void }) {
+  const formId = useId();
   const [name, setName] = useState(editing?.name ?? "");
   const [phone, setPhone] = useState(editing?.phone ?? "");
   const [email, setEmail] = useState(editing?.email ?? "");
@@ -235,10 +236,10 @@ function ContactForm({ editing, onDone }: { editing: Contact | null; onDone: () 
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="space-y-3">
       <DialogHeader><DialogTitle>{editing ? "تعديل جهة اتصال" : "جهة اتصال جديدة"}</DialogTitle></DialogHeader>
-      <div><Label>الاسم</Label><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus /></div>
-      <div><Label>رقم الجوال</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} dir="ltr" placeholder="+9665..." /></div>
-      <div><Label>البريد الإلكتروني</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} dir="ltr" /></div>
-      <div><Label>ملاحظات</Label><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} rows={2} /></div>
+      <div><Label htmlFor={`${formId}-name`}>الاسم</Label><Input id={`${formId}-name`} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus /></div>
+      <div><Label htmlFor={`${formId}-phone`}>رقم الجوال</Label><Input id={`${formId}-phone`} inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} dir="ltr" placeholder="+9665..." /></div>
+      <div><Label htmlFor={`${formId}-email`}>البريد الإلكتروني</Label><Input id={`${formId}-email`} type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} dir="ltr" /></div>
+      <div><Label htmlFor={`${formId}-notes`}>ملاحظات</Label><Textarea id={`${formId}-notes`} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} rows={2} /></div>
       <DialogFooter>
         <Button type="submit" className="w-full" disabled={!name.trim() || mut.isPending}>{mut.isPending ? "جاري الحفظ..." : "حفظ"}</Button>
       </DialogFooter>
