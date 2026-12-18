@@ -3,6 +3,7 @@ import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { parseVaultFile, unlockWithPassword, type RasdVaultFile } from "./crypto";
 import { restoreVerifiedBackup, type RestoreRequest } from "./backup-restore";
+import { createSerialQueue, enqueueAuthorized } from "./serial-queue";
 import {
   commitVaultFiles, inspectVaultFiles, promoteVaultCandidate,
   type VaultFileName, type VaultFiles, type VaultInspection,
@@ -44,12 +45,7 @@ const adapter: VaultFiles & { read(name: NativeSlot): Promise<string | null>; wr
 };
 
 // Serialize complete multi-slot transactions, not merely individual calls.
-let tail: Promise<void> = Promise.resolve();
-function exclusive<T>(operation: () => Promise<T>): Promise<T> {
-  const result = tail.then(operation);
-  tail = result.then(() => undefined, () => undefined);
-  return result;
-}
+const exclusive = createSerialQueue();
 
 export async function inspectDeviceVault(): Promise<VaultInspection> {
   return exclusive(() => inspectVaultFiles(adapter));
@@ -63,20 +59,17 @@ export async function loadDeviceVault(): Promise<RasdVaultFile | null> {
 }
 
 export async function saveDeviceVault(file: RasdVaultFile, authorized: () => boolean = () => true): Promise<void> {
-  return exclusive(() => {
-    if (!authorized()) throw new Error("انتهت جلسة الحفظ.");
-    return commitVaultFiles(adapter, file);
-  });
+  // Authorization is evaluated after queue wait, not when the request is made.
+  // Once admitted, the journaled multi-file transaction must finish to remain recoverable.
+  return enqueueAuthorized(exclusive, authorized, () => commitVaultFiles(adapter, file), "انتهت جلسة الحفظ.");
 }
 
 /** Authenticated and explicitly confirmed restore of selected local snapshot. */
 export async function recoverDeviceVault(
   source: VaultFileName, decryptedCandidate: RasdVaultFile, authorized: () => boolean = () => true,
 ): Promise<void> {
-  return exclusive(() => {
-    if (!authorized()) throw new Error("انتهت جلسة الاسترداد.");
-    return promoteVaultCandidate(adapter, source, decryptedCandidate);
-  });
+  return enqueueAuthorized(exclusive, authorized,
+    () => promoteVaultCandidate(adapter, source, decryptedCandidate), "انتهت جلسة الاسترداد.");
 }
 
 const safety = {
