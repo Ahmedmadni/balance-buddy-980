@@ -139,7 +139,7 @@ function WalletsPage() {
       ) : isError || !data ? (
         <QueryErrorState message="تعذر تحميل المحافظ والحسابات" onRetry={() => void refetch()} retrying={isFetching} />
       ) : wallets.length === 0 ? (
-        <EmptyState />
+        <EmptyState onAdd={() => { setEditing(null); setOpen(true); }} />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {wallets.map((w: any) => {
@@ -188,7 +188,7 @@ function WalletsPage() {
   );
 }
 
-function EmptyState() {
+function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="rounded-2xl border bg-card p-10 text-center">
       <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent">
@@ -196,6 +196,7 @@ function EmptyState() {
       </div>
       <h3 className="mt-4 font-semibold">لا توجد حسابات بعد</h3>
       <p className="mt-1 text-sm text-muted-foreground">أضف أول حساب لربط مصاريفك وحركاتك به</p>
+      <Button className="mt-5" onClick={onAdd}><Plus className="h-4 w-4" /> إضافة أول حساب</Button>
     </div>
   );
 }
