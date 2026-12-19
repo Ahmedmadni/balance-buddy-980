@@ -1,0 +1,6 @@
+import {test,expect} from "bun:test";
+import {investmentReport} from "./investment-report";
+import type {InvestmentRegister} from "./investment-register";
+const r:InvestmentRegister={instruments:[{id:"a",name:"A",unitScale:1,marketValueMinor:1200,valuationDate:"2026-12-14"},{id:"b",name:"B",unitScale:1}],postings:[{id:"p1",instrumentId:"a",walletId:"w",date:"2026-12-01",kind:"buy",units:1,amountMinor:1000},{id:"p2",instrumentId:"b",walletId:"w",date:"2026-12-01",kind:"buy",units:1,amountMinor:1000}]};
+test("incomplete valuations do not imply zero market value",()=>{const x=investmentReport(r,["w"]);expect(x.marketMinor).toBeNull();expect(x.profitMinor).toBeNull();expect(x.valuedMarketMinor).toBe(1200);expect(x.allocation.map(a=>a.percent)).toEqual([50,50]);});
+test("complete valuation includes gains and distributions without double counting",()=>{const x=investmentReport({...r,instruments:r.instruments.map(i=>i.id==="b"?{...i,marketValueMinor:900,valuationDate:"2026-12-14"}:i),postings:[...r.postings,{id:"p3",instrumentId:"a",walletId:"w",date:"2026-12-14",kind:"distribution",amountMinor:100}]},["w"]);expect(x.marketMinor).toBe(2100);expect(x.profitMinor).toBe(200);expect(x.returnOnPurchasesPercent).toBe(10);});

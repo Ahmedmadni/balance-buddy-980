@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -21,6 +21,10 @@ import {
   type DeviceUnlockProbe,
 } from "../src/lib/offline/device-unlock";
 import { AppPatternGrid } from "./AppPatternGrid";
+import { LocalFixedAssets } from "./LocalFixedAssets";
+import { setFixedAssetRegister } from "../src/lib/offline/ledger";
+import { LocalInvestments } from "./LocalInvestments";
+import { setInvestmentRegister } from "../src/lib/offline/ledger";
 import { LocalReports } from "./LocalReports";
 import { projectSavedInstallments } from "../src/lib/offline/installment-projection";
 import { localCivilDate, formatReportMinor } from "../src/lib/offline/report-periods";
@@ -35,7 +39,7 @@ import logoSrc from "../assets/logo.svg";
 import "./styles.css";
 
 type Stage = "loading" | "setup" | "locked" | "open" | "show-recovery" | "recover-vault" | "failed";
-type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports";
+type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports" | "investments" | "fixed-assets";
 const today = () => localCivilDate(new Date());
 const stamp = () => new Date().toISOString();
 const fmt = (halalas: number) => Number.isSafeInteger(halalas) ? formatReportMinor(halalas) : (halalas / 100).toLocaleString("en-US", {
@@ -46,6 +50,9 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر �
 function OfflineRasd() {
   const [stage, setStage] = useState<Stage>("loading");
   const [tab, setTab] = useState<Tab>("home");
+  // Each screen starts at the top; a long form must not carry its scroll
+  // offset into the home dashboard or behind the fixed bottom navigation.
+  useLayoutEffect(() => { window.scrollTo({ top: 0, left: 0, behavior: "auto" }); }, [stage, tab]);
   const [file, setFile] = useState<RasdVaultFile | null>(null);
   const [deviceAccess, setDeviceAccess] = useState<DeviceUnlockProbe>({
     supported: false, enabled: false, matchesVault: false,
@@ -95,7 +102,7 @@ function OfflineRasd() {
   const [recoverySource, setRecoverySource] = useState<VaultFileName>("pending");
   const recoveryRevision = useRef(0);
   const verifiedCandidate = useRef<{ source: VaultFileName; file: RasdVaultFile; value: OpenedVault } | null>(null);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number; installmentPlans?: number } | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<{ wallets: number; entries: number; debts: number; transfers?: number; categories?: number; settlements?: number; installmentPlans?: number; fixedAssets?: number; investmentInstruments?: number; investmentPostings?: number } | null>(null);
   const [recoveryDecision, setRecoveryDecision] = useState("");
   const [importing, setImporting] = useState<RasdVaultFile | null>(null);
   const [importPassword, setImportPassword] = useState("");
@@ -362,6 +369,8 @@ function OfflineRasd() {
         ...(unlocked.ledger.schema !== "rasd-ledger-v1" ? {transfers: unlocked.ledger.transfers.length} : {}),
         ...((unlocked.ledger.categories !== undefined) ? {categories: unlocked.ledger.categories.length} : {}),
         ...(unlocked.ledger.settlements !== undefined ? {settlements: unlocked.ledger.settlements.length} : {}),
+        ...(unlocked.ledger.fixedAssets !== undefined ? {fixedAssets:unlocked.ledger.fixedAssets.length} : {}),
+        ...(unlocked.ledger.investments !== undefined ? {investmentInstruments:unlocked.ledger.investments.instruments.length,investmentPostings:unlocked.ledger.investments.postings.length} : {}),
         ...(unlocked.ledger.installmentPlans !== undefined ? {installmentPlans: unlocked.ledger.installmentPlans.length} : {}),
       });
       setPassword("");
@@ -407,11 +416,12 @@ function OfflineRasd() {
     setFile(result);
     // A transaction already in durable storage cannot be cancelled. Never
     // redisplay the financial ledger after a concurrent lock.
-    if (!mayAdopt) { lock(); setStage("locked"); return; }
+    if (!mayAdopt) { lock(); setStage("locked"); return false; }
     session.ledger = next;
     setLedger(next);
     if (resetSharedForm) { setName(""); setAmount(""); setNote(""); }
     setInfo("تم الحفظ محليًا على الهاتف بعد تشفير البيانات.");
+    return true;
   }
   function create() {
     void action(async () => {
@@ -898,7 +908,7 @@ function OfflineRasd() {
     <Field label={importMethod==="password"?"كلمة مرور النسخة":"رمز استرداد النسخة"}><input disabled={busy} type="password" value={importPassword} onChange={e=>{importRevision.current++;setImportPassword(e.target.value);setImportPreview(null);setImportConfirm("");}}/></Field>
     <button className="secondary full" disabled={busy||!importPassword} onClick={previewBackup}>فحص ومعاينة النسخة</button>
     {!!importPreview && <>
-      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}{importPreview.summary.installmentPlans !== undefined ? `، ${importPreview.summary.installmentPlans} خطط أقساط` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
+      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}{importPreview.summary.installmentPlans !== undefined ? `، ${importPreview.summary.installmentPlans} خطط أقساط` : ""}{importPreview.summary.fixedAssets !== undefined ? `، ${importPreview.summary.fixedAssets} أصول ثابتة` : ""}{importPreview.summary.investmentInstruments !== undefined ? `، ${importPreview.summary.investmentInstruments} استثمارات، ${importPreview.summary.investmentPostings} حركات استثمارية` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
       {!!file && <Field label="كلمة المرور الرئيسية للخزنة الحالية"><input disabled={busy} type="password" autoComplete="current-password" value={importMaster} onChange={e=>setImportMaster(e.target.value)}/></Field>}
       <Field label="للتأكيد، اكتب «استبدال» أو RESTORE"><input disabled={busy} value={importConfirm} onChange={e=>setImportConfirm(e.target.value)} /></Field>
       <button className="danger full" disabled={busy||!isRestoreConfirmation(importConfirm)||!!file&&!importMaster} onClick={restoreBackup}><FileUp size={18}/> استعادة النسخة المشفرة</button>
@@ -950,7 +960,7 @@ function OfflineRasd() {
         <button className="secondary full" disabled={busy} onClick={checkRecoveryCandidate}>فحص وفك تشفير النسخة المحددة</button>
         {!!verifiedSummary && <>
           <div className="message good" role="status">
-            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}{verifiedSummary.installmentPlans !== undefined ? `، ${verifiedSummary.installmentPlans} خطط أقساط` : ""}.
+            نسخة قابلة لفك التشفير: {verifiedSummary.wallets} محافظ، {verifiedSummary.entries} حركات، {verifiedSummary.debts} ديون{verifiedSummary.transfers !== undefined ? `، ${verifiedSummary.transfers} تحويلات` : ""}{verifiedSummary.categories !== undefined ? `، ${verifiedSummary.categories} تصنيفات` : ""}{verifiedSummary.settlements !== undefined ? `، ${verifiedSummary.settlements} تسويات` : ""}{verifiedSummary.installmentPlans !== undefined ? `، ${verifiedSummary.installmentPlans} خطط أقساط` : ""}{verifiedSummary.fixedAssets !== undefined ? `، ${verifiedSummary.fixedAssets} أصول ثابتة` : ""}{verifiedSummary.investmentInstruments !== undefined ? `، ${verifiedSummary.investmentInstruments} استثمارات، ${verifiedSummary.investmentPostings} حركات استثمارية` : ""}.
             تحقق من عدد السجلات قبل استبدال الملف الرئيسي.
           </div>
           <Field label="للتأكيد اكتب «اعتماد»"><input value={recoveryDecision} onChange={e=>setRecoveryDecision(e.target.value)}/></Field>
@@ -1008,8 +1018,14 @@ function OfflineRasd() {
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
           <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
+          <div className="module-shortcuts">
+            <button className="secondary" disabled={busy} onClick={()=>{clearDebtForm();setTab("fixed-assets")}}>الأصول الثابتة</button>
+            <button className="secondary" disabled={busy} onClick={()=>{clearDebtForm();setTab("investments")}}>إدارة الاستثمارات</button>
+          </div>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
+        {tab === "fixed-assets" && <LocalFixedAssets ledger={ledger} busy={busy} today={today} fmt={fmt} onBack={()=>setTab("home")} onSave={async build=>{let saved=false;await action(async()=>{const current=opened.current?.ledger;if(!current)throw new Error("الخزنة مغلقة.");saved=await commit(setFixedAssetRegister(current,build(current.fixedAssets??[])),false);});if(!saved)throw new Error("لم يتم حفظ الأصل.");}}/>}
+        {tab === "investments" && <LocalInvestments ledger={ledger} busy={busy} today={today} fmt={fmt} onBack={()=>setTab("home")} onSave={async build=>{let saved=false;await action(async()=>{const current=opened.current?.ledger;if(!current) throw new Error("الخزنة مغلقة.");saved=await commit(setInvestmentRegister(current,build(current.investments??{instruments:[],postings:[]})),false);});if(!saved)throw new Error("لم يتم اعتماد الحفظ في الجلسة الحالية.");}}/>}
         {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();setTab("home")}}/>}
         {tab === "wallets" && <section className="panel"><h2><Wallet size={22}/> المحافظ</h2>
           <Field label="اسم المحفظة"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
