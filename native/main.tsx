@@ -822,6 +822,8 @@ function OfflineRasd() {
         return;
       }
       adopt(importing,recovered);
+      // The restore form may be scrolled down; show the adopted Home summary.
+      navigateSection("home");
       setInfo("اكتملت استعادة النسخة المشفرة محليًا. راجع المحافظ والأرصدة.");
     });
   }
