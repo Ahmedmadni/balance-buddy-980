@@ -13,14 +13,22 @@ const make = (changes: Partial<InstallmentTerms> = {}) =>
   create({ ...terms, ...changes, id: "plan-1", createdDate: "2024-01-01" }, "create-1");
 
 describe("local installment contracts", () => {
-  test("markup follows down payment; assigns remainder to the final installment and keeps month anchor", () => {
+  test("markup uses the full cash-sale price; assigns remainder to the final installment and keeps month anchor", () => {
     const s = sum(make(), "2024-02-29");
-    expect([s.principalMinor, s.markupMinor, s.totalMinor]).toEqual([1000, 50, 1050]);
-    expect(s.schedule.map(r => r.amountMinor)).toEqual([262, 262, 262, 264]);
+    expect([s.principalMinor, s.markupMinor, s.totalMinor]).toEqual([1000, 55, 1055]);
+    expect(s.schedule.map(r => r.amountMinor)).toEqual([263, 263, 263, 266]);
     expect(s.schedule.map(r => r.dueDate)).toEqual(["2024-01-31", "2024-02-29", "2024-03-31", "2024-04-30"]);
-    expect([s.overdueMinor, s.currentMinor, s.dueMinor, s.balanceMinor]).toEqual([262, 262, 524, 1050]);
+    expect([s.overdueMinor, s.currentMinor, s.dueMinor, s.balanceMinor]).toEqual([263, 263, 526, 1055]);
     const regular = sum(make({ firstDueDate: "2025-01-31" }), "2025-02-01");
     expect(regular.schedule.map(r => r.dueDate)).toEqual(["2025-01-31", "2025-02-28", "2025-03-31", "2025-04-30"]);
+  });
+
+  test("agreement includes full-price markup and excludes the deposit from scheduled installments", () => {
+    const s = sum(make({ saleMinor: 1000000, downPaymentMinor: 200000, markupBps: 500 }), "2024-01-01");
+    expect([s.principalMinor, s.markupMinor, s.grossAgreementMinor, s.totalMinor]).toEqual([800000, 50000, 1050000, 850000]);
+    expect(s.schedule.reduce((total, row) => total + row.amountMinor, 0)).toBe(850000);
+    expect(() => make({ saleMinor: 1000000, downPaymentMinor: 1000000, markupBps: 500 })).toThrow();
+    expect(() => make({ saleMinor: Number.MAX_SAFE_INTEGER, downPaymentMinor: 80000000, markupBps: 1 })).toThrow(/agreement/);
   });
 
   test("zero markup, weekly cadence, and half-up single-minor rounding", () => {
@@ -48,12 +56,12 @@ describe("local installment contracts", () => {
     const cmd = { id: "a", date: "2024-02-03", kind: "payment", amountMinor: 300 } as const;
     const p = apply(make(), cmd);
     expect(sum(p, "2024-02-02").paidMinor).toBe(0);
-    expect(sum(p, "2024-02-29").schedule.map(r => r.paidMinor)).toEqual([262, 38, 0, 0]);
+    expect(sum(p, "2024-02-29").schedule.map(r => r.paidMinor)).toEqual([263, 37, 0, 0]);
     expect(apply(p, cmd).commands).toHaveLength(1);
     expect(() => apply(p, { ...cmd, amountMinor: 301 })).toThrow(/conflict/);
-    expect(() => apply(p, { ...cmd, id: "b", amountMinor: 751 })).toThrow(/exceeds/);
+    expect(() => apply(p, { ...cmd, id: "b", amountMinor: 756 })).toThrow(/exceeds/);
     expect(() => apply(p, { ...cmd, id: "create-1" })).toThrow();
-    const paid = apply(p, { ...cmd, id: "b", amountMinor: 750 });
+    const paid = apply(p, { ...cmd, id: "b", amountMinor: 755 });
     expect(sum(paid, "2024-02-03").status).toBe("paid");
   });
 
@@ -64,8 +72,8 @@ describe("local installment contracts", () => {
     const r = apply(q, undo);
     expect(r.commands.slice(0, 2)).toEqual(q.commands);
     expect(sum(r, "2024-02-03").paidMinor).toBe(700);
-    expect(sum(r, "2024-02-04").schedule.map(row => row.paidMinor)).toEqual([262, 138, 0, 0]);
-    expect(sum(r, "2024-02-04").balanceMinor).toBe(650);
+    expect(sum(r, "2024-02-04").schedule.map(row => row.paidMinor)).toEqual([263, 137, 0, 0]);
+    expect(sum(r, "2024-02-04").balanceMinor).toBe(655);
     expect(apply(r, undo)).toEqual(r);
     expect(() => apply(r, { ...undo, id: "undo-again" })).toThrow(/already reversed/);
     expect(() => apply(r, { ...undo, id: "past", date: "2024-02-01" })).toThrow(/backwards/);
@@ -77,7 +85,7 @@ describe("local installment contracts", () => {
       id: "edit", kind: "edit", date: "2024-01-02", terms: { ...terms, markupBps: 0 },
     });
     expect(decode(JSON.parse(JSON.stringify(edited)))).toEqual(edited);
-    expect(sum(edited, "2024-01-01").totalMinor).toBe(1050);
+    expect(sum(edited, "2024-01-01").totalMinor).toBe(1055);
     expect(sum(edited, "2024-01-02").totalMinor).toBe(1000);
     expect(() => apply(edited, {
       id: "edit2", kind: "edit", date: "2024-01-02", terms: { ...terms, customerId: "other" },
