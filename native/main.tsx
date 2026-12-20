@@ -1,6 +1,6 @@
 import { LocalInstallments } from "./LocalInstallments";
 import type { LocalInstallmentRecord } from "../src/lib/offline/purchase-installment-records";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -48,6 +48,11 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر �
 function OfflineRasd() {
   const [stage, setStage] = useState<Stage>("loading");
   const [tab, setTab] = useState<Tab>("home");
+  // The native WebView keeps document scroll when switching in-app sections.
+  // Reset after the new section mounts, before its heading can sit offscreen.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [stage, tab]);
   const [file, setFile] = useState<RasdVaultFile | null>(null);
   const [deviceAccess, setDeviceAccess] = useState<DeviceUnlockProbe>({
     supported: false, enabled: false, matchesVault: false,
