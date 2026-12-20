@@ -16,7 +16,7 @@ PAYABLE="OfflineCiPayable9271"
 
 def debts_tab():
     ns=p.nodes()
-    node=next((n for n in ns if p.visible(n) and n.get("text")=="تبويب الديون"
+    node=next((n for n in ns if p.visible(n) and "تبويب الديون" in (n.get("text"),n.get("content-desc"))
                and n.get("clickable")=="true" and n.get("enabled")=="true"),None)
     if node is not None:
         p.tap(node)

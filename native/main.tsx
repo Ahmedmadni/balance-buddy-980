@@ -1014,10 +1014,13 @@ function OfflineRasd() {
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
+          <button className="primary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("installment-sales")}}>أقساط المبيعات</button>
           <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
-        {tab === "installment-sales" && <section className="panel"><LocalInstallments today={today()}
+        {tab === "installment-sales" && <section className="panel">
+          <button className="secondary full" disabled={busy} onClick={()=>setTab("home")}>العودة إلى الرئيسية</button>
+          <LocalInstallments today={today()}
           records={opened.current?.purchaseInstallments ?? []}
           save={change => action(async () => {
             const session = opened.current;
@@ -1259,7 +1262,7 @@ function OfflineRasd() {
       </details>}
     </main>
     {stage === "open" && <nav className="bottom-tabs" aria-label="تنقل رصد المحلي">
-      {([["home","الرئيسية",Wallet],["wallets","المحافظ",Wallet],["entries","الحركات",ArrowDownLeft],["debts","الديون",HandCoins],["installment-sales","الأقساط",HandCoins],["backup","النسخ",FileDown]] as const).map(([id,label,Icon])=>
+      {([["home","الرئيسية",Wallet],["wallets","المحافظ",Wallet],["entries","الحركات",ArrowDownLeft],["debts","الديون",HandCoins],["backup","النسخ",FileDown]] as const).map(([id,label,Icon])=>
         <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");clearEntryForm();clearCategoryForm();clearDebtForm();setTab(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
       )}
     </nav>}
