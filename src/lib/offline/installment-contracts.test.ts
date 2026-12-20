@@ -13,12 +13,12 @@ const make = (changes: Partial<InstallmentTerms> = {}) =>
   create({ ...terms, ...changes, id: "plan-1", createdDate: "2024-01-01" }, "create-1");
 
 describe("local installment contracts", () => {
-  test("markup follows down payment; assigns rounded minor units without loss and keeps month anchor", () => {
+  test("markup follows down payment; assigns remainder to the final installment and keeps month anchor", () => {
     const s = sum(make(), "2024-02-29");
     expect([s.principalMinor, s.markupMinor, s.totalMinor]).toEqual([1000, 50, 1050]);
-    expect(s.schedule.map(r => r.amountMinor)).toEqual([263, 263, 262, 262]);
+    expect(s.schedule.map(r => r.amountMinor)).toEqual([262, 262, 262, 264]);
     expect(s.schedule.map(r => r.dueDate)).toEqual(["2024-01-31", "2024-02-29", "2024-03-31", "2024-04-30"]);
-    expect([s.overdueMinor, s.currentMinor, s.dueMinor, s.balanceMinor]).toEqual([263, 263, 526, 1050]);
+    expect([s.overdueMinor, s.currentMinor, s.dueMinor, s.balanceMinor]).toEqual([262, 262, 524, 1050]);
     const regular = sum(make({ firstDueDate: "2025-01-31" }), "2025-02-01");
     expect(regular.schedule.map(r => r.dueDate)).toEqual(["2025-01-31", "2025-02-28", "2025-03-31", "2025-04-30"]);
   });
@@ -48,7 +48,7 @@ describe("local installment contracts", () => {
     const cmd = { id: "a", date: "2024-02-03", kind: "payment", amountMinor: 300 } as const;
     const p = apply(make(), cmd);
     expect(sum(p, "2024-02-02").paidMinor).toBe(0);
-    expect(sum(p, "2024-02-29").schedule.map(r => r.paidMinor)).toEqual([263, 37, 0, 0]);
+    expect(sum(p, "2024-02-29").schedule.map(r => r.paidMinor)).toEqual([262, 38, 0, 0]);
     expect(apply(p, cmd).commands).toHaveLength(1);
     expect(() => apply(p, { ...cmd, amountMinor: 301 })).toThrow(/conflict/);
     expect(() => apply(p, { ...cmd, id: "b", amountMinor: 751 })).toThrow(/exceeds/);
@@ -64,7 +64,7 @@ describe("local installment contracts", () => {
     const r = apply(q, undo);
     expect(r.commands.slice(0, 2)).toEqual(q.commands);
     expect(sum(r, "2024-02-03").paidMinor).toBe(700);
-    expect(sum(r, "2024-02-04").schedule.map(row => row.paidMinor)).toEqual([263, 137, 0, 0]);
+    expect(sum(r, "2024-02-04").schedule.map(row => row.paidMinor)).toEqual([262, 138, 0, 0]);
     expect(sum(r, "2024-02-04").balanceMinor).toBe(650);
     expect(apply(r, undo)).toEqual(r);
     expect(() => apply(r, { ...undo, id: "undo-again" })).toThrow(/already reversed/);
