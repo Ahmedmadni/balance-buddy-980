@@ -214,7 +214,7 @@ export function summarizeInstallmentPlan(plan: InstallmentPlan, asOf: string) {
     return { id: valid.id + ":" + (i + 1), dueDate, amountMinor, paidMinor, balanceMinor, status };
   });
   const balanceMinor = s.cancelled ? 0 : totals.totalMinor - s.paidMinor;
-  const status = s.cancelled ? "cancelled" : balanceMinor === 0 ? "paid" : "active";
+  const status: "cancelled" | "paid" | "active" = s.cancelled ? "cancelled" : balanceMinor === 0 ? "paid" : "active";
   return {
     ...totals, terms: t, status, paidMinor: s.paidMinor, balanceMinor,
     dueMinor: currentMinor + overdueMinor, overdueMinor, currentMinor, schedule,
