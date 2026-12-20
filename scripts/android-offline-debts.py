@@ -59,10 +59,54 @@ def balance(expected):
     t.assert_wallet_balance(p.WALLET,expected+" ر.س")
     p.wait_text(expected)
 
+def enter_debt_party(person):
+    """Tap only the debt party field, fully clear of the fixed UI overlays."""
+    label = "اسم الطرف"
+    def party_field(ns):
+        edits = [n for n in ns if p.visible(n) and n.get("class") == "android.widget.EditText"
+                 and n.get("enabled") == "true"]
+        direct = next((n for n in edits if label in (n.get("text"), n.get("content-desc"))), None)
+        if direct is not None:
+            return direct
+        caption = next((n for n in ns if p.visible(n) and label in (n.get("text"), n.get("content-desc"))), None)
+        if caption is None:
+            return None
+        bottom = t.bounds(caption)[3]
+        nearby = [n for n in edits if bottom - 12 <= t.bounds(n)[1] <= bottom + 96]
+        return min(nearby, key=lambda n: t.bounds(n)[1]) if nearby else None
+
+    for _ in range(8):
+        ns = p.nodes()
+        view = next(n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView")
+        x1,y1,x2,y2 = t.bounds(view)
+        height = y2-y1
+        field = party_field(ns)
+        top, bottom = y1+int(.15*height), y1+int(.85*height)
+        if field is not None and top <= t.bounds(field)[1] < t.bounds(field)[3] <= bottom:
+            p.tap(field)
+            def focused_party(current):
+                candidate = party_field(current)
+                return candidate if candidate is not None and candidate.get("focused") == "true" else None
+            p.wait_for(focused_party, "focused debt party field")
+            p.shell("input","text",person)
+            p.wait_for(lambda current: next((n for n in current if n.get("class") == "android.widget.EditText"
+                       and n.get("text") == person and n.get("focused") == "true"), None), "typed debt party in field")
+            if "mInputShown=true" in p.shell("dumpsys","input_method") or "mIsInputViewShown=true" in p.shell("dumpsys","input_method"):
+                p.shell("input","keyevent","4")
+                time.sleep(.4)
+            return
+        x = (x1+x2)//2
+        a,b = y1+int(.76*height), y1+int(.32*height)
+        if field is not None and t.bounds(field)[1] < top:
+            a,b = b,a
+        p.shell("input","swipe",str(x),str(a),str(x),str(b),"450")
+        time.sleep(.4)
+    raise AssertionError("Cannot expose debt party field between fixed header and tabs")
+
 def add_debt(person,kind,amount,note):
     before=p.envelope()
     p.wait_text("الديون والتسويات")
-    p.enter_labeled("اسم الطرف",person)
+    enter_debt_party(person)
     t.locate("إقرار دين جديد.")
     t.choose("نوع الدين",kind)
     p.enter_labeled("المبلغ الأصلي بالريال",amount)
