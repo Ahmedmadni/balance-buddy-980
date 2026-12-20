@@ -48,11 +48,16 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر �
 function OfflineRasd() {
   const [stage, setStage] = useState<Stage>("loading");
   const [tab, setTab] = useState<Tab>("home");
-  // The native WebView keeps document scroll when switching in-app sections.
-  // Reset after the new section mounts, before its heading can sit offscreen.
+  const [sectionNavigation, setSectionNavigation] = useState(0);
+  // Reset scroll only for deliberate section navigation. Setup, recovery,
+  // lock and unlock must retain their existing WebView scroll behavior.
+  function navigateSection(next: Tab) {
+    setTab(next);
+    setSectionNavigation(revision => revision + 1);
+  }
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, [stage, tab]);
+    if (sectionNavigation !== 0) window.scrollTo(0, 0);
+  }, [sectionNavigation]);
   const [file, setFile] = useState<RasdVaultFile | null>(null);
   const [deviceAccess, setDeviceAccess] = useState<DeviceUnlockProbe>({
     supported: false, enabled: false, matchesVault: false,
@@ -1019,12 +1024,12 @@ function OfflineRasd() {
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
-          <button className="primary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("installment-sales")}}>أقساط المبيعات</button>
-          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
+          <button className="primary full" disabled={busy} onClick={()=>{clearDebtForm();navigateSection("installment-sales")}}>أقساط المبيعات</button>
+          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();navigateSection("reports")}}>عرض التقارير المالية</button>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
         {tab === "installment-sales" && <section className="panel">
-          <button className="secondary full" disabled={busy} onClick={()=>setTab("home")}>العودة إلى الرئيسية</button>
+          <button className="secondary full" disabled={busy} onClick={()=>navigateSection("home")}>العودة إلى الرئيسية</button>
           <LocalInstallments today={today()}
           records={opened.current?.purchaseInstallments ?? []}
           save={change => action(async () => {
@@ -1033,7 +1038,7 @@ function OfflineRasd() {
             const nextPlans = change(session.purchaseInstallments ?? []);
             await commit(session.ledger, false, nextPlans);
           }, true)} /></section>}
-        {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();setTab("home")}}/>}
+        {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();navigateSection("home")}}/>}
         {tab === "wallets" && <section className="panel"><h2><Wallet size={22}/> المحافظ</h2>
           <Field label="اسم المحفظة"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
           <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
@@ -1268,7 +1273,7 @@ function OfflineRasd() {
     </main>
     {stage === "open" && <nav className="bottom-tabs" aria-label="تنقل رصد المحلي">
       {([["home","الرئيسية",Wallet],["wallets","المحافظ",Wallet],["entries","الحركات",ArrowDownLeft],["debts","الديون",HandCoins],["backup","النسخ",FileDown]] as const).map(([id,label,Icon])=>
-        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");clearEntryForm();clearCategoryForm();clearDebtForm();setTab(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
+        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");clearEntryForm();clearCategoryForm();clearDebtForm();navigateSection(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
       )}
     </nav>}
     <footer>رصد — خزنة محلية مشفرة • إصدار تجريبي مستقل • لا يستخدم خادمًا لحفظ البيانات</footer>
