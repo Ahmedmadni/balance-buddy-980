@@ -202,7 +202,7 @@ export function summarizeInstallmentPlan(plan: InstallmentPlan, asOf: string) {
   let overdueMinor = 0;
   const schedule: InstallmentRow[] = Array.from({ length: t.installmentCount }, (_, i) => {
     const dueDate = due(t.firstDueDate, t.cadence, i);
-    const amountMinor = regular + (i < extra ? 1 : 0);
+    const amountMinor = regular + (i === t.installmentCount - 1 ? extra : 0);
     const paidMinor = Math.min(amountMinor, unallocated);
     unallocated -= paidMinor;
     const balanceMinor = s.cancelled ? 0 : amountMinor - paidMinor;
