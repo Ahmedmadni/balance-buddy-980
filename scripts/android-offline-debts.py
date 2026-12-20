@@ -61,8 +61,10 @@ def balance(expected):
 
 def add_debt(person,kind,amount,note):
     before=p.envelope()
+    p.wait_text("الديون والتسويات")
     p.enter_labeled("اسم الطرف",person)
-    t.choose("النوع",kind)
+    t.locate("إقرار دين جديد.")
+    t.choose("نوع الدين",kind)
     p.enter_labeled("المبلغ الأصلي بالريال",amount)
     p.enter_labeled("ملاحظات",note)
     p.tap(t.locate("حفظ الدين",control=True))
