@@ -1,0 +1,181 @@
+import { useRef, useState, type FormEvent } from "react";
+import { applyInstallmentCommand, createInstallmentPlan, summarizeInstallmentPlan,
+  type InstallmentPlan, type InstallmentTerms } from "../src/lib/offline/installment-contracts";
+
+import type { LocalInstallmentRecord } from "../src/lib/offline/purchase-installment-records";
+export type { LocalInstallmentRecord };
+type Props = { records: readonly LocalInstallmentRecord[]; today: string;
+  save: (change: (records: readonly LocalInstallmentRecord[]) => LocalInstallmentRecord[]) => Promise<void> };
+const money = new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sar = (v: number | bigint) => typeof v === "bigint"
+  ? money.format(v / 100n).replace(/٫٠٠$/, "٫" + new Intl.NumberFormat("ar-SA", {minimumIntegerDigits:2}).format(v % 100n))
+  : money.format(v / 100);
+const statusText = { paid: "مسدد", overdue: "متأخر", due: "مستحق اليوم", upcoming: "قادم", cancelled: "ملغى", active: "نشط" };
+const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
+function numeric(value: FormDataEntryValue | null, label: string, scale: number) {
+  const s = String(value ?? "").trim().replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
+    .replace(/[۰-۹]/g, c => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace("٫", ".");
+  if (!(scale === 1 ? /^\d{1,10}$/ : /^\d{1,10}(\.\d{1,2})?$/).test(s)) throw new Error("تحقق من " + label);
+  const [major, fraction = ""] = s.split(".");
+  return Number(major) * scale + (scale === 1 ? 0 : Number(fraction.padEnd(2, "0")));
+}
+
+function readTerms(data: FormData): InstallmentTerms {
+  const get = (key: string) => String(data.get(key) ?? "").trim();
+  return { saleId: get("sale"), customerId: get("customer"), saleMinor: numeric(data.get("salePrice"), "السعر", 100),
+    downPaymentMinor: numeric(data.get("down"), "الدفعة المقدمة", 100), markupBps: numeric(data.get("markup"), "النسبة", 100),
+    installmentCount: numeric(data.get("n"), "عدد الأقساط", 1), firstDueDate: get("first"),
+    cadence: get("cadence") === "weekly" ? "weekly" : "monthly" };
+}
+
+function TermsForm({ submit, terms, merchant, today, busy }: { submit: (e: FormEvent<HTMLFormElement>) => void;
+  terms?: InstallmentTerms; merchant?: string; today: string; busy: boolean }) {
+  return <form onSubmit={submit}><fieldset disabled={busy}>
+    <label>مرجع البيع الفريد <input name="sale" required maxLength={64} defaultValue={terms?.saleId} readOnly={!!terms} /></label>
+    <label>العميل <input name="customer" required maxLength={80} defaultValue={terms?.customerId} /></label>
+    <label>التاجر <input name="merchant" required maxLength={80} defaultValue={merchant} /></label>
+    <label>السعر النقدي (ر.س) <input name="salePrice" required inputMode="decimal" defaultValue={terms && terms.saleMinor / 100} /></label>
+    <label>الدفعة المقدمة (ر.س) <input name="down" required inputMode="decimal" defaultValue={terms ? terms.downPaymentMinor / 100 : 0} /></label>
+    <label>زيادة متفق عليها (%) <input name="markup" required inputMode="decimal" defaultValue={terms ? terms.markupBps / 100 : 0} /></label>
+    <label>عدد الأقساط <input name="n" type="number" min={1} max={60} required defaultValue={terms?.installmentCount ?? 6} /></label>
+    <label>الدورية <select name="cadence" defaultValue={terms?.cadence ?? "monthly"}><option value="monthly">شهري</option><option value="weekly">أسبوعي</option></select></label>
+    <label>أول استحقاق <input name="first" type="date" min={today} required defaultValue={terms?.firstDueDate ?? today} /></label>
+    <button type="submit">معاينة الجدول</button>
+  </fieldset></form>;
+}
+
+export function LocalInstallments({ records, today, save }: Props) {
+  const [selected, select] = useState<string>();
+  const [query, search] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [amount, setAmount] = useState("");
+  const pendingPayment = useRef<{ key: string; id: string } | undefined>(undefined);
+  const [editing, edit] = useState(false);
+  const [cancelPending, setCancelPending] = useState(false);
+  const [preview, setPreview] = useState<{ record: LocalInstallmentRecord; old?: InstallmentPlan; commandId: string }>();
+  const rows = records.map(record => ({ ...record, summary: summarizeInstallmentPlan(record.plan, today) }));
+  const active = rows.find(x => x.plan.id === selected);
+  const alertCount = rows.filter(x => x.summary.dueMinor > 0).length;
+  const outstanding = rows.filter(x => x.summary.status === "active" &&
+    normalize([x.merchant, x.summary.terms.customerId, x.summary.terms.saleId].join(" ")).includes(normalize(query)));
+  const groups = (side: "merchant" | "customer") => {
+    const totals = new Map<string, bigint>();
+    for (const x of outstanding) {
+      const key = side === "merchant" ? x.merchant : x.summary.terms.customerId;
+      totals.set(key, (totals.get(key) ?? 0n) + BigInt(x.summary.balanceMinor));
+    }
+    return [...totals].sort(([a], [b]) => a.localeCompare(b, "ar"));
+  };
+
+  async function action(fn: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setMessage("");
+    try { await fn(); } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر الحفظ."); }
+    finally { busyRef.current = false; setBusy(false); }
+  }
+  function previewTerms(e: FormEvent<HTMLFormElement>, old?: typeof active) {
+    e.preventDefault();
+    setPreview(undefined);
+    try {
+      const data = new FormData(e.currentTarget), terms = readTerms(data);
+      if (terms.installmentCount > 60) throw new Error("الحد الأقصى ٦٠ قسطًا.");
+      const merchant = String(data.get("merchant") ?? "").trim(), commandId = crypto.randomUUID();
+      if (!merchant) throw new Error("أدخل التاجر.");
+      const plan = old
+        ? applyInstallmentCommand(old.plan, { id: commandId, kind: "edit", date: today, terms })
+        : createInstallmentPlan({ id: crypto.randomUUID(), createdDate: today, ...terms }, commandId);
+      setPreview({ record: { merchant, plan }, old: old?.plan, commandId });
+      setMessage("");
+    } catch (error) { setMessage((error as Error).message); }
+  }
+  function savePreview() {
+    if (!preview) return;
+    void action(async () => {
+      const { record, old } = preview;
+      await save(latest => {
+        if (latest.some(x => x.plan.id === record.plan.id && JSON.stringify(x) === JSON.stringify(record))) return [...latest];
+        const sale = normalize(summarizeInstallmentPlan(record.plan, today).terms.saleId);
+        if (latest.some(x => x.plan.id !== record.plan.id && normalize(summarizeInstallmentPlan(x.plan, today).terms.saleId) === sale))
+          throw new Error("مرجع البيع مسجل بالفعل.");
+        if (!old) return [...latest, record];
+        const current = latest.find(x => x.plan.id === old.id);
+        if (!current || JSON.stringify(current.plan) !== JSON.stringify(old)) throw new Error("تغيرت الخطة. راجع جدولًا محدثًا.");
+        return latest.map(x => x.plan.id === old.id ? record : x);
+      });
+      select(record.plan.id); setPreview(undefined); edit(false); setMessage("تم حفظ الخطة.");
+    });
+  }
+  function postPayment(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!active) return;
+    const planId = active.plan.id;
+    void action(async () => {
+      const amountMinor = numeric(amount, "مبلغ الدفعة", 100);
+      if (amountMinor === 0) throw new Error("أدخل مبلغًا أكبر من صفر.");
+      const key = [planId, today, amountMinor].join("/");
+      if (pendingPayment.current?.key !== key) pendingPayment.current = { key, id: crypto.randomUUID() };
+      const id = pendingPayment.current.id;
+      await save(latest => latest.map(x => x.plan.id === planId
+        ? {...x, plan: applyInstallmentCommand(x.plan, { id, kind: "payment", date: today, amountMinor })} : x));
+      pendingPayment.current = undefined; setAmount(""); setMessage("تم تسجيل الدفعة للأقدم أولًا.");
+    });
+  }
+  function cancel() {
+    if (!active || !cancelPending) return;
+    const planId = active.plan.id, id = crypto.randomUUID();
+    void action(async () => {
+      await save(latest => latest.map(x => x.plan.id === planId ? {...x, plan: applyInstallmentCommand(x.plan, { id, kind: "cancel", date: today })} : x));
+      setCancelPending(false); setMessage("أُلغيت الخطة مع الاحتفاظ بالسجل.");
+    });
+  }
+  const matching = rows.filter(x => normalize([x.merchant, x.summary.terms.customerId, x.summary.terms.saleId].join(" ")).includes(normalize(query)) &&
+    (filter === "all" || filter === "due" && x.summary.dueMinor > 0 || filter === "overdue" && x.summary.overdueMinor > 0 || filter === x.summary.status));
+
+  function schedule(s: ReturnType<typeof summarizeInstallmentPlan>) {
+    return <><p>أساس الحساب (السعر النقدي): {sar(s.terms.saleMinor)} · المقدمة: {sar(s.terms.downPaymentMinor)} · أصل المبلغ بعد المقدمة: {sar(s.principalMinor)} ر.س</p><p>الزيادة الثابتة: {sar(s.markupMinor)} · إجمالي الاتفاق: {sar(s.grossAgreementMinor)} · إجمالي جدول الأقساط: {sar(s.totalMinor)} ر.س</p>
+      <p>المسدّد: {sar(s.paidMinor)} · المتبقي: {sar(s.balanceMinor)} · المستحق: {sar(s.dueMinor)} · المتأخر: {sar(s.overdueMinor)} ر.س</p>
+      <div style={{ overflowX: "auto" }}><table><thead><tr><th>الاستحقاق</th><th>القسط</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>
+        {s.schedule.map(row => <tr key={row.id}><td><time dateTime={row.dueDate}>{row.dueDate}</time></td>
+          <td>{sar(row.amountMinor)}</td><td>{sar(row.paidMinor)}</td><td>{sar(row.balanceMinor)}</td><td>{row.paidMinor > 0 && row.balanceMinor > 0 && row.status !== "cancelled" ? "مسدد جزئيًا · " : ""}{statusText[row.status]}</td></tr>)}
+      </tbody></table></div></>;
+  }
+  return <section dir="rtl" lang="ar" aria-labelledby="local-installments-heading">
+    <h2 id="local-installments-heading">أقساط المبيعات</h2>
+    <p>زيادة ثابتة مرة واحدة على كامل السعر النقدي قبل خصم المقدمة، ويمكن أن تكون صفرًا. لا تركيب أو غرامات. تسجيل مستقل لا يغيّر رصيد المحافظ.</p>
+    <p role="status">{message}</p>
+    <p>تنبيه داخل الشاشة: {alertCount} خطة لها مبالغ مستحقة حتى {today}.</p>
+    <label>بحث بالمرجع أو العميل أو التاجر <input value={query} onChange={e => search(e.target.value)} /></label>
+    <label>فلتر الخطط <select value={filter} onChange={e => setFilter(e.target.value)}>
+      <option value="all">الكل</option><option value="due">لها مستحق</option><option value="overdue">متأخرة</option>
+      <option value="active">نشطة</option><option value="paid">مسددة</option><option value="cancelled">ملغاة</option>
+    </select></label>
+    <ul>{matching.map(x => <li key={x.plan.id}><button type="button" disabled={busy} onClick={() => {
+      select(x.plan.id); edit(false); setCancelPending(false); setPreview(undefined); setAmount(""); setMessage("");
+    }}>{x.summary.terms.saleId} | {x.summary.terms.customerId} | {statusText[x.summary.status]}</button></li>)}</ul>
+    <details><summary>الأرصدة حسب العميل والتاجر</summary><h3>حسب العميل</h3><ul>{groups("customer").map(([k,v]) => <li key={k}>{k}: {sar(v)} ر.س</li>)}</ul>
+      <h3>حسب التاجر</h3><ul>{groups("merchant").map(([k,v]) => <li key={k}>{k}: {sar(v)} ر.س</li>)}</ul></details>
+    {active && <article key={active.plan.id}><h3>{active.summary.terms.saleId} · {active.merchant}</h3>{schedule(active.summary)}
+      {active.summary.status === "active" && <>
+        <form onSubmit={postPayment}><label>الدفعة (ر.س) <input required value={amount} inputMode="decimal" onChange={e => setAmount(e.target.value)} /></label>
+          <button disabled={busy} type="submit">تسجيل الدفعة</button></form>
+        <button disabled={busy || active.plan.commands.some(x => x.kind === "payment")} onClick={() => { edit(!editing); setPreview(undefined); }}>تعديل قبل الدفعات</button>
+        <button disabled={busy || active.plan.commands.some(x => x.kind === "payment")} onClick={() => setCancelPending(!cancelPending)}>إلغاء الخطة</button>
+        {cancelPending && <button disabled={busy} onClick={cancel}>تأكيد الإلغاء مع الاحتفاظ بالسجل</button>}
+        {editing && <TermsForm terms={active.summary.terms} merchant={active.merchant} busy={busy} today={today}
+          submit={e => previewTerms(e, active)} />}
+      </>}
+      {!!active.plan.commands.length && <details><summary>سجل عمليات الخطة</summary><ul>
+        {active.plan.commands.map(c => <li key={c.id}>{c.date} · {c.kind === "payment" ? "دفعة: " + sar(c.amountMinor) + " ر.س" :
+          c.kind === "edit" ? "تعديل" : c.kind === "cancel" ? "إلغاء" : "عكس دفعة"}</li>)}
+      </ul></details>}
+    </article>}
+    <details><summary>إنشاء خطة أقساط</summary><TermsForm today={today} busy={busy} submit={e => previewTerms(e)} /></details>
+    {preview && <article aria-label="معاينة قبل الحفظ"><h3>معاينة قبل الحفظ</h3>{schedule(summarizeInstallmentPlan(preview.record.plan, today))}
+      <button disabled={busy} onClick={savePreview}>اعتماد وحفظ</button>
+      <button disabled={busy} onClick={() => setPreview(undefined)}>رجوع دون حفظ</button>
+    </article>}
+  </section>;
+}
