@@ -63,12 +63,13 @@ function termsOf(value: unknown): InstallmentTerms {
 }
 function calculate(t: InstallmentTerms) {
   const principalMinor = integer(t.saleMinor - t.downPaymentMinor, 1);
-  const markup = (BigInt(principalMinor) * BigInt(t.markupBps) + 5000n) / 10000n;
+  const markup = (BigInt(t.saleMinor) * BigInt(t.markupBps) + 5000n) / 10000n;
   const exactTotal = BigInt(principalMinor) + markup;
-  if (exactTotal > BigInt(Number.MAX_SAFE_INTEGER)) return fail("Installment total is too large");
+  const exactGross = BigInt(t.saleMinor) + markup;
+  if (exactGross > BigInt(Number.MAX_SAFE_INTEGER)) return fail("Installment agreement is too large");
   const totalMinor = Number(exactTotal);
   if (t.installmentCount > totalMinor) return fail("Each installment must be at least one minor unit");
-  return { principalMinor, markupMinor: Number(markup), totalMinor };
+  return { principalMinor, markupMinor: Number(markup), grossAgreementMinor: Number(exactGross), totalMinor };
 }
 function due(first: string, cadence: InstallmentTerms["cadence"], offset: number) {
   const [year, month, day] = first.split("-").map(Number);
