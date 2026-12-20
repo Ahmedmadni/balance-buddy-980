@@ -33,7 +33,7 @@ function TermsForm({ submit, terms, merchant, today, busy }: { submit: (e: FormE
   return <form onSubmit={submit}><fieldset disabled={busy}>
     <label>مرجع البيع الفريد <input name="sale" required maxLength={64} defaultValue={terms?.saleId} readOnly={!!terms} /></label>
     <label>العميل <input name="customer" required maxLength={80} defaultValue={terms?.customerId} /></label>
-    <label>التاجر <input name="merchant" required maxLength={80} defaultValue={merchant} /></label>
+    <label>التاجر <input name="merchant" required maxLength={80} defaultValue={merchant} readOnly={!!terms} /></label>
     <label>السعر النقدي (ر.س) <input name="salePrice" required inputMode="decimal" defaultValue={terms && terms.saleMinor / 100} /></label>
     <label>الدفعة المقدمة (ر.س) <input name="down" required inputMode="decimal" defaultValue={terms ? terms.downPaymentMinor / 100 : 0} /></label>
     <label>زيادة متفق عليها (%) <input name="markup" required inputMode="decimal" defaultValue={terms ? terms.markupBps / 100 : 0} /></label>
@@ -82,7 +82,7 @@ export function LocalInstallments({ records, today, save }: Props) {
     try {
       const data = new FormData(e.currentTarget), terms = readTerms(data);
       if (terms.installmentCount > 60) throw new Error("الحد الأقصى ٦٠ قسطًا.");
-      const merchant = String(data.get("merchant") ?? "").trim(), commandId = crypto.randomUUID();
+      const merchant = old?.merchant ?? String(data.get("merchant") ?? "").trim(), commandId = crypto.randomUUID();
       if (!merchant) throw new Error("أدخل التاجر.");
       const plan = old
         ? applyInstallmentCommand(old.plan, { id: commandId, kind: "edit", date: today, terms })

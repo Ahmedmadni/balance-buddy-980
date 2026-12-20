@@ -25,6 +25,11 @@ try {
     for (const amount of [10000,2000,8000,500,10500,8500]) assert.ok(previewText.includes(nf.format(amount)), String(amount));
     await page.getByRole("button",{name:"اعتماد وحفظ"}).click();
     await page.getByRole("heading",{name:"DEMO-1 · تاجر اختبار"}).waitFor();
+    await page.getByRole("button",{name:"تعديل قبل الدفعات"}).click();
+    const merchant = page.locator("article").getByLabel("التاجر",{exact:true});
+    assert.equal(await merchant.getAttribute("readonly"), "");
+    assert.equal(await merchant.inputValue(), "تاجر اختبار");
+    await page.getByRole("button",{name:"تعديل قبل الدفعات"}).click();
     await page.getByLabel("الدفعة (ر.س)",{exact:true}).fill("3000");
     await page.getByRole("button",{name:"تسجيل الدفعة"}).dblclick();
     await page.getByText("تم تسجيل الدفعة للأقدم أولًا.", {exact:true}).waitFor();
