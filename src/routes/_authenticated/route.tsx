@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard, Wallet, FileBarChart, Settings, LogOut, Menu, Landmark,
   Contact, Repeat, TrendingUp, HandCoins, Receipt, BadgePercent, Bell, Sparkles,
-  Eye, EyeOff, TrendingDown,
+  Eye, EyeOff, TrendingDown, CalendarClock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -58,6 +58,7 @@ export const Route = createFileRoute("/_authenticated")({
 const NAV = [
   { to: "/app", icon: LayoutDashboard, label: "الرئيسية", exact: true },
   { to: "/app/people", icon: HandCoins, label: "الديون" },
+  { to: "/app/installments", icon: CalendarClock, label: "الأقساط" },
   { to: "/app/wallets", icon: Landmark, label: "المحافظ" },
   { to: "/app/expenses", icon: Receipt, label: "المصاريف" },
   { to: "/app/recurring", icon: Repeat, label: "المصاريف الدورية" },
@@ -71,7 +72,7 @@ const NAV = [
 ];
 
 const BOTTOM_NAV = [
-  NAV[0], NAV[1], NAV[2], NAV[3], NAV[8],
+  NAV[0], NAV[1], NAV[2], NAV[3], NAV[9],
 ];
 
 function NavLinks({ onClick }: { onClick?: () => void }) {
