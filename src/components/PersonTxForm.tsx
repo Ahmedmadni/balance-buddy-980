@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -11,9 +12,59 @@ import { DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { CURRENCIES, todayISO } from "@/lib/format";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { ArrowDownRight, ArrowUpRight, HandCoins, CircleCheck } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, HandCoins, CircleCheck, CalendarClock } from "lucide-react";
 import { ContactPicker } from "@/components/ContactPicker";
 import { mutatePersonLedger } from "@/lib/person-ledger";
+import { normalizeContactName } from "@/lib/contacts/encoding";
+import { useWebInstallments } from "@/hooks/use-web-installments";
+import { isInstallmentContactId } from "@/lib/offline/installment-contracts";
+import { localCivilDate } from "@/lib/offline/report-periods";
+import { LocalInstallments } from "../../native/LocalInstallments";
+
+type MovementContact = { id: string | null; name: string };
+
+function MovementInstallmentSale({ initialContact, onBack, onDone }: {
+  initialContact: MovementContact; onBack: () => void; onDone: () => void;
+}) {
+  const { user } = useRouteContext({ from: "/_authenticated" });
+  const navigate = useNavigate();
+  const [contact, setContact] = useState(initialContact);
+  const store = useWebInstallments(user.id);
+  const contactId = isInstallmentContactId(contact.id) ? contact.id : null;
+  const found = useQuery({
+    queryKey: ["installment-sale-contact", user.id, contactId],
+    enabled: !!contactId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("contacts").select("id,name")
+        .eq("id", contactId!).eq("user_id", user.id).maybeSingle();
+      if (error) throw error;
+      return data && data.id === contactId ? { id: data.id, name: normalizeContactName(data.name).trim() } : null;
+    },
+  });
+  const linked = found.data?.name ? found.data : undefined;
+  return (
+    <div className="max-h-[calc(100dvh-5rem)] space-y-4 overflow-y-auto pe-1">
+      <DialogHeader><DialogTitle>بيع بالتقسيط</DialogTitle></DialogHeader>
+      <Button type="button" variant="outline" onClick={onBack}>رجوع إلى حركة جديدة</Button>
+      <div>
+        <Label className="mb-2 block">جهة اتصال العميل</Label>
+        <ContactPicker value={contact} onChange={setContact} allowAdd={false} />
+        {contactId && found.isPending && <p role="status">جارٍ التحقق من جهة الاتصال…</p>}
+        {contactId && !found.isPending && !linked && <p role="alert">تعذر التحقق من هذه الجهة. اختر جهة اتصال حالية.</p>}
+        {!contactId && <p className="text-sm text-muted-foreground">اختر شخصًا قبل إنشاء الخطة.</p>}
+      </div>
+      {store.error ? <p role="alert">{store.error}</p> : linked && <LocalInstallments
+        key={linked.id} createOnly linkedCustomer={linked} records={store.records}
+        today={localCivilDate(new Date())} save={store.save}
+        onCreated={plan => {
+          onDone();
+          void navigate({ to: "/app/installments", search: { plan } });
+        }} />}
+      <p className="text-xs text-muted-foreground">تظهر الخطة في الديون وتُتابع في الأقساط، دون حركة محفظة أو قيد سحابي.</p>
+    </div>
+  );
+}
+
 
 export const LEDGER_KINDS = [
   { value: "lend", label: "سلّفته", short: "تسليف", icon: ArrowUpRight, color: "text-success", bg: "bg-success/10 hover:bg-success/20 border-success/30", sign: "+" },
@@ -61,6 +112,7 @@ export function PersonTxForm({
   defaultCurrency?: string;
   initial?: PersonLedgerInitial | null;
 }) {
+  const [saleMode, setSaleMode] = useState(false);
   const [kind, setKind] = useState<LedgerKind>((initial?.kind as LedgerKind) ?? "lend");
   const [contact, setContact] = useState<{ id: string | null; name: string }>(
     { id: initial?.contact_id ?? defaultContactId ?? null, name: initial?.contact_name ?? defaultName ?? "" },
@@ -115,6 +167,9 @@ export function PersonTxForm({
     onError: (e: any) => toast.error("خطأ", { description: e.userMessage ?? "تعذر حفظ الحركة" }),
   });
 
+  if (saleMode && !isEdit) return <MovementInstallmentSale initialContact={contact}
+    onBack={() => setSaleMode(false)} onDone={onDone} />;
+
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="space-y-4">
       <DialogHeader>
@@ -142,6 +197,13 @@ export function PersonTxForm({
               </button>
             );
           })}
+          {!isEdit && (
+            <button type="button" disabled={mut.isPending} onClick={() => setSaleMode(true)}
+              className="col-span-2 flex items-center gap-2 rounded-xl border border-border bg-card p-3 text-right text-sm font-medium text-foreground transition hover:bg-accent disabled:opacity-50">
+              <CalendarClock className="h-4 w-4 shrink-0" />
+              <span>بيع بالتقسيط</span>
+            </button>
+          )}
         </div>
       </div>
 
