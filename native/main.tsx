@@ -1080,13 +1080,17 @@ function OfflineRasd() {
             {deletingTransfer===t.id && <p>هل تريد حذف تحويل {fmt(t.amountMinor)}؟ سيُلغى أثره على الرصيدين معًا.</p>}
           </div>)}</>}
         </section>}
-        {tab === "entries" && <section className="panel"><h2><ArrowUpRight size={22}/> الحركات المالية</h2>
-          <div ref={entryForm} style={{scrollMarginTop:100}}>
-            {editingEntry !== null && <p role="status">تعديل حركة قائمة — لن تُنشأ حركة إضافية.</p>}
-            {editingEntry === null && <button className="secondary full" disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null}
+        {tab === "entries" && <section className="panel">
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:"8px 12px",marginBottom:16}}>
+            <h2 style={{margin:0}}><ArrowUpRight size={22}/> الحركات المالية</h2>
+            {editingEntry === null && <button type="button" className="secondary" style={{fontSize:13,padding:"6px 10px"}}
+              disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null}
               onClick={()=>{setInstallmentFocus(undefined);setSaleFromEntry(true);navigateSection("installment-sales");}}>
               بيع بالتقسيط
             </button>}
+          </div>
+          <div ref={entryForm} style={{scrollMarginTop:100}}>
+            {editingEntry !== null && <p role="status">تعديل حركة قائمة — لن تُنشأ حركة إضافية.</p>}
             <Field label="المحفظة"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
             <Field label="النوع"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={kind} onChange={e=>{setKind(e.target.value as "income"|"expense");setEntryCategory("");}}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
             {!!ledger.categories?.some(c=>c.kind===kind) && <Field label="التصنيف (اختياري)"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={entryCategory} onChange={e=>setEntryCategory(e.target.value)}><option value="">غير مصنف</option>{ledger.categories.filter(c=>c.kind===kind).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
