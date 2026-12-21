@@ -1,3 +1,4 @@
+import { InstallmentDebtSummary } from "./InstallmentDebtSummary";
 import { LocalInstallments } from "./LocalInstallments";
 import type { LocalInstallmentRecord } from "../src/lib/offline/purchase-installment-records";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -47,6 +48,7 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر �
 
 function OfflineRasd() {
   const [stage, setStage] = useState<Stage>("loading");
+  const [installmentFocus, setInstallmentFocus] = useState<string>();
   const [tab, setTab] = useState<Tab>("home");
   const [sectionNavigation, setSectionNavigation] = useState(0);
   // Reset scroll only for deliberate section navigation. Setup, recovery,
@@ -1026,13 +1028,13 @@ function OfflineRasd() {
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
-          <button className="primary full" disabled={busy} onClick={()=>{clearDebtForm();navigateSection("installment-sales")}}>أقساط المبيعات</button>
+          <button className="primary full" disabled={busy} onClick={()=>{clearDebtForm();setInstallmentFocus(undefined);navigateSection("installment-sales")}}>أقساط المبيعات</button>
           <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();navigateSection("reports")}}>عرض التقارير المالية</button>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
         {tab === "installment-sales" && <section className="panel">
           <button className="secondary full" disabled={busy} onClick={()=>navigateSection("home")}>العودة إلى الرئيسية</button>
-          <LocalInstallments today={today()}
+          <LocalInstallments today={today()} focusPlanId={installmentFocus}
           records={opened.current?.purchaseInstallments ?? []}
           save={change => action(async () => {
             const session = opened.current;
@@ -1113,7 +1115,11 @@ function OfflineRasd() {
         </section>}
         {tab === "debts" && <section className="panel"><h2><HandCoins size={22}/> الديون والتسويات</h2>
           <p className="muted">إقرار الدين لا يغيّر النقد. التحصيل أو السداد يغيّر المحفظة مرة واحدة ولا يُسجل دخلًا أو مصروفًا. عكس التسوية بالكامل يُضاف كسجل مستقل ولا يمحو الحركة الأصلية؛ لتصحيح مبلغ مختلف اعكس السجل كاملًا ثم سجّل المبلغ الصحيح.</p>
-          <div className="stats"><div><small>متبقي مستحق لك</small><b>{owed}</b></div><div><small>متبقي مستحق عليك</small><b>{payable}</b></div></div>
+          <div className="stats"><div><small>ديون عادية مستحقة لك</small><b>{owed}</b></div><div><small>ديون عادية مستحقة عليك</small><b>{payable}</b></div></div>
+          <InstallmentDebtSummary records={opened.current?.purchaseInstallments ?? []} today={today()}
+            followPlan={id => <button type="button" className="rasd-sales-control" disabled={busy} onClick={()=>{
+              clearDebtForm();setInstallmentFocus(id);navigateSection("installment-sales");
+            }}>متابعة في الأقساط</button>} />
           {debtSummary === null && <p role="alert">إجماليات الديون خارج حدود الدقة. راجع السجلات قبل اعتماد الأرقام.</p>}
           {planDebt ? <div ref={debtForm} style={{scrollMarginTop:100}} role="region" aria-label="إدارة خطة الأقساط">
             <h3>خطة الأقساط — {planDebt.person}</h3>

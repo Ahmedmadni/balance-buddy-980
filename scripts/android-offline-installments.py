@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import sys
+import time
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("debts", Path(__file__).with_name("android-offline-debts.py"))
@@ -27,6 +28,93 @@ def save(label, operation):
     before = p.envelope()
     tap(label)
     return e.wait_envelope_change(before, operation)
+
+SALE = "OfflineSale9271"
+CUSTOMER = "OfflineSaleCustomer9271"
+
+def enter_sale_field(label, value, previous=""):
+    # WebView's form may intersect the sticky app header or tab bar.
+    def field(nodes):
+        edits = [n for n in nodes if p.visible(n) and n.get("class") == "android.widget.EditText"
+                 and n.get("enabled") == "true"]
+        direct = next((n for n in edits if label in (n.get("text"), n.get("content-desc"))), None)
+        if direct is not None:
+            return direct
+        cap = p.find_text(nodes, label)
+        if cap is None:
+            return None
+        bottom = t.bounds(cap)[3]
+        near = [n for n in edits if bottom - 12 <= t.bounds(n)[1] <= bottom + 105]
+        return min(near, key=lambda n: t.bounds(n)[1]) if near else None
+
+    for step in range(10):
+        nodes = p.nodes()
+        view = next(n for n in nodes if p.visible(n) and n.get("class") == "android.webkit.WebView")
+        x1, y1, x2, y2 = t.bounds(view)
+        h = y2-y1
+        edit = field(nodes)
+        top, bottom = y1+int(.15*h), y1+int(.85*h)
+        if edit is not None and top <= t.bounds(edit)[1] < t.bounds(edit)[3] <= bottom:
+            p.tap(edit)
+            def focused(current):
+                candidate = field(current)
+                return candidate if candidate is not None and candidate.get("focused") == "true" else None
+            p.wait_for(focused, "focused installment field " + label)
+            if previous:
+                p.shell("input","keyevent","123")
+                p.shell("input","keyevent",*["67"]*len(previous))
+            p.shell("input","text",value)
+            p.wait_for(lambda current: next((n for n in current if n.get("class")=="android.widget.EditText"
+                        and n.get("focused")=="true" and n.get("text")==value),None), "typed installment value " + label)
+            keyboard = p.shell("dumpsys","input_method")
+            if "mInputShown=true" in keyboard or "mIsInputViewShown=true" in keyboard:
+                p.shell("input","keyevent","4")
+                time.sleep(.4)
+            return
+        x = (x1+x2)//2
+        a, b = y1+int(.76*h), y1+int(.32*h)
+        if (edit is not None and t.bounds(edit)[1] < top) or (edit is None and step < 3):
+            a, b = b, a
+        p.shell("input","swipe",str(x),str(a),str(x),str(b),"450")
+        time.sleep(.4)
+    raise AssertionError("Cannot expose installment field " + label)
+
+def verify_sale_snapshot(balance):
+    d.debts_tab()
+    t.locate("ذمم أقساط المبيعات")
+    t.locate(CUSTOMER)
+    t.locate(SALE)
+    t.locate(balance)
+    tap("متابعة في الأقساط")
+    t.locate("أقساط المبيعات")
+    t.locate(SALE + " · OfflineSaleMerchant9271")
+
+def check_sales_debt_projection():
+    e.open_vault("1,234.56")
+    before = p.envelope()
+    tap("أقساط المبيعات")
+    tap("إنشاء خطة أقساط")
+    enter_sale_field("مرجع البيع الفريد","OfflineSale9271")
+    enter_sale_field("العميل",CUSTOMER)
+    enter_sale_field("التاجر","OfflineSaleMerchant9271")
+    enter_sale_field("السعر النقدي (ر.س)","10000")
+    enter_sale_field("الدفعة المقدمة (ر.س)","2000","0")
+    enter_sale_field("زيادة متفق عليها (%)","5","0")
+    tap("معاينة الجدول")
+    assert p.envelope()==before,"Preview wrote a purchase plan prior to approval"
+    created = save("اعتماد وحفظ","create actual sales installment plan")
+    assert SALE not in created and CUSTOMER not in created
+    verify_sale_snapshot("٨٬٥٠٠٫٠٠")
+    assert p.envelope()==created,"Reading debt projection rewrote the vault"
+    enter_sale_field("الدفعة (ر.س)","500")
+    committed = save("تسجيل الدفعة","collect actual sales installment partial")
+    verify_sale_snapshot("٨٬٠٠٠٫٠٠")
+    assert p.envelope()==committed
+    e.open_vault("1,234.56")
+    verify_sale_snapshot("٨٬٠٠٠٫٠٠")
+    assert p.envelope()==committed
+    d.balance("1,234.56")
+    print("PASS: actual offline purchase plan registers in Debts, opens the same schedule, partial 500 changes 8500 to 8000, survives restart and wallet stays unchanged.")
 
 def main(apk):
     assert os.environ.get("GITHUB_ACTIONS") == "true", "CI only"
@@ -102,6 +190,7 @@ def main(apk):
     assert p.envelope()==removed
     d.balance("1,234.56")
     print("PASS: actual offline v5 installment create/edit, allocation, protected debt, unsaved draft, cancelled removal, encrypted reinstall restore, reversal, removal and exact wallet balance.")
+    check_sales_debt_projection()
 
 if __name__=="__main__":
     main(sys.argv[1])
