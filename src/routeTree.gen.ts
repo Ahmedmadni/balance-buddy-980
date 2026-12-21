@@ -24,6 +24,7 @@ import { Route as AuthenticatedAppDepreciationRouteImport } from './routes/_auth
 import { Route as AuthenticatedAppEventsRouteImport } from './routes/_authenticated/app.events'
 import { Route as AuthenticatedAppExpensesRouteImport } from './routes/_authenticated/app.expenses'
 import { Route as AuthenticatedAppInsightsRouteImport } from './routes/_authenticated/app.insights'
+import { Route as AuthenticatedAppInstallmentsRouteImport } from './routes/_authenticated/app.installments'
 import { Route as AuthenticatedAppInvestmentsRouteImport } from './routes/_authenticated/app.investments'
 import { Route as AuthenticatedAppPeopleRouteImport } from './routes/_authenticated/app.people'
 import { Route as AuthenticatedAppProjectsRouteImport } from './routes/_authenticated/app.projects'
@@ -115,6 +116,12 @@ const AuthenticatedAppInsightsRoute =
   AuthenticatedAppInsightsRouteImport.update({
     id: '/insights',
     path: '/insights',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppInstallmentsRoute =
+  AuthenticatedAppInstallmentsRouteImport.update({
+    id: '/installments',
+    path: '/installments',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppInvestmentsRoute =
@@ -210,6 +217,7 @@ export interface FileRoutesByFullPath {
   '/app/events': typeof AuthenticatedAppEventsRoute
   '/app/expenses': typeof AuthenticatedAppExpensesRoute
   '/app/insights': typeof AuthenticatedAppInsightsRoute
+  '/app/installments': typeof AuthenticatedAppInstallmentsRoute
   '/app/investments': typeof AuthenticatedAppInvestmentsRoute
   '/app/people': typeof AuthenticatedAppPeopleRouteWithChildren
   '/app/projects': typeof AuthenticatedAppProjectsRouteWithChildren
@@ -239,6 +247,7 @@ export interface FileRoutesByTo {
   '/app/events': typeof AuthenticatedAppEventsRoute
   '/app/expenses': typeof AuthenticatedAppExpensesRoute
   '/app/insights': typeof AuthenticatedAppInsightsRoute
+  '/app/installments': typeof AuthenticatedAppInstallmentsRoute
   '/app/investments': typeof AuthenticatedAppInvestmentsRoute
   '/app/people': typeof AuthenticatedAppPeopleRouteWithChildren
   '/app/projects': typeof AuthenticatedAppProjectsRouteWithChildren
@@ -271,6 +280,7 @@ export interface FileRoutesById {
   '/_authenticated/app/events': typeof AuthenticatedAppEventsRoute
   '/_authenticated/app/expenses': typeof AuthenticatedAppExpensesRoute
   '/_authenticated/app/insights': typeof AuthenticatedAppInsightsRoute
+  '/_authenticated/app/installments': typeof AuthenticatedAppInstallmentsRoute
   '/_authenticated/app/investments': typeof AuthenticatedAppInvestmentsRoute
   '/_authenticated/app/people': typeof AuthenticatedAppPeopleRouteWithChildren
   '/_authenticated/app/projects': typeof AuthenticatedAppProjectsRouteWithChildren
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
     | '/app/events'
     | '/app/expenses'
     | '/app/insights'
+    | '/app/installments'
     | '/app/investments'
     | '/app/people'
     | '/app/projects'
@@ -332,6 +343,7 @@ export interface FileRouteTypes {
     | '/app/events'
     | '/app/expenses'
     | '/app/insights'
+    | '/app/installments'
     | '/app/investments'
     | '/app/people'
     | '/app/projects'
@@ -363,6 +375,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/events'
     | '/_authenticated/app/expenses'
     | '/_authenticated/app/insights'
+    | '/_authenticated/app/installments'
     | '/_authenticated/app/investments'
     | '/_authenticated/app/people'
     | '/_authenticated/app/projects'
@@ -495,6 +508,13 @@ declare module '@tanstack/react-router' {
       path: '/insights'
       fullPath: '/app/insights'
       preLoaderRoute: typeof AuthenticatedAppInsightsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/installments': {
+      id: '/_authenticated/app/installments'
+      path: '/installments'
+      fullPath: '/app/installments'
+      preLoaderRoute: typeof AuthenticatedAppInstallmentsRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/investments': {
@@ -646,6 +666,7 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppEventsRoute: typeof AuthenticatedAppEventsRoute
   AuthenticatedAppExpensesRoute: typeof AuthenticatedAppExpensesRoute
   AuthenticatedAppInsightsRoute: typeof AuthenticatedAppInsightsRoute
+  AuthenticatedAppInstallmentsRoute: typeof AuthenticatedAppInstallmentsRoute
   AuthenticatedAppInvestmentsRoute: typeof AuthenticatedAppInvestmentsRoute
   AuthenticatedAppPeopleRoute: typeof AuthenticatedAppPeopleRouteWithChildren
   AuthenticatedAppProjectsRoute: typeof AuthenticatedAppProjectsRouteWithChildren
@@ -667,6 +688,7 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppEventsRoute: AuthenticatedAppEventsRoute,
   AuthenticatedAppExpensesRoute: AuthenticatedAppExpensesRoute,
   AuthenticatedAppInsightsRoute: AuthenticatedAppInsightsRoute,
+  AuthenticatedAppInstallmentsRoute: AuthenticatedAppInstallmentsRoute,
   AuthenticatedAppInvestmentsRoute: AuthenticatedAppInvestmentsRoute,
   AuthenticatedAppPeopleRoute: AuthenticatedAppPeopleRouteWithChildren,
   AuthenticatedAppProjectsRoute: AuthenticatedAppProjectsRouteWithChildren,
