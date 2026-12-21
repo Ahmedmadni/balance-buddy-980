@@ -1,48 +1,43 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { LocalInstallments, type LocalInstallmentRecord } from "../../../native/LocalInstallments";
-import { decodeInstallmentPlan } from "@/lib/offline/installment-contracts";
+import { LocalInstallments } from "../../../native/LocalInstallments";
+import { localCivilDate } from "@/lib/offline/report-periods";
+import { installmentAccountKey, LEGACY_INSTALLMENTS_KEY } from "@/lib/offline/web-installment-storage";
+import { useWebInstallments } from "@/hooks/use-web-installments";
 
 export const Route = createFileRoute("/_authenticated/app/installments")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(typeof search.plan === "string" && search.plan.length <= 160 ? { plan: search.plan } : {}),
+    ...(search.legacy === true ? { legacy: true } : {}),
+  }),
   component: InstallmentsPage,
 });
 
-const KEY = "rasd-web-sales-installments-v1";
-
-function read(): LocalInstallmentRecord[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    if (!Array.isArray(raw)) return [];
-    return raw.flatMap((item) => {
-      if (!item || typeof item.merchant !== "string") return [];
-      try {
-        return [{ merchant: item.merchant, plan: decodeInstallmentPlan(item.plan) }];
-      } catch {
-        return [];
-      }
-    });
-  } catch {
-    return [];
-  }
-}
-
 function InstallmentsPage() {
-  const [records, setRecords] = useState<LocalInstallmentRecord[]>(read);
-  const today = new Date().toISOString().slice(0, 10);
-  return (
-    <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 [&_input]:rounded-lg [&_input]:border [&_input]:border-border [&_input]:bg-background [&_input]:px-2 [&_input]:py-1.5 [&_select]:rounded-lg [&_select]:border [&_select]:border-border [&_select]:bg-background [&_select]:px-2 [&_select]:py-1.5 [&_button]:rounded-lg [&_button]:bg-primary [&_button]:px-3 [&_button]:py-1.5 [&_button]:text-primary-foreground [&_label]:my-2 [&_label]:flex [&_label]:flex-col [&_label]:gap-1 [&_table]:w-full [&_th]:p-2 [&_td]:p-2 [&_details]:my-3">
-      <LocalInstallments
-        records={records}
-        today={today}
-        save={async (change) => {
-          const next = change(read());
-          localStorage.setItem(KEY, JSON.stringify(next));
-          setRecords(next);
-        }}
-      />
-      <p className="mt-4 text-xs text-muted-foreground">
-        تُحفظ خطط الأقساط محليًا في هذا المتصفح، ولا تدخل في أرصدة المحافظ.
-      </p>
-    </div>
-  );
+  const { user } = Route.useRouteContext();
+  const { plan, legacy } = Route.useSearch();
+  const [legacyOwner, setLegacyOwner] = useState<string | null>(null);
+  const showLegacy = legacyOwner === user.id;
+  const key = showLegacy ? LEGACY_INSTALLMENTS_KEY : installmentAccountKey(user.id);
+  const store = useWebInstallments(key);
+  const legacyAvailable = typeof window !== "undefined" && (() => {
+    try { return localStorage.getItem(LEGACY_INSTALLMENTS_KEY) !== null; }
+    catch { return false; }
+  })();
+  return <div className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    {legacyAvailable && <div className="rasd-sales-source">
+      <button type="button" className="rasd-sales-control" onClick={() => setLegacyOwner(showLegacy ? null : user.id)}>
+        {showLegacy ? "العودة إلى أقساط هذا الحساب" : "عرض أقساط المتصفح القديمة"}
+      </button>
+      {showLegacy && <p>سجلات هذا المتصفح من الإصدار السابق، بلا حساب مالك. لا تُنسب لهذا الحساب ولا تُزامن. لا تضف هنا خطة جديدة لهذا الحساب.</p>}
+    </div>}
+    {!!store.unreadable && <p role="alert">يوجد {store.unreadable} سجل قديم تالف أو مكرر. تُعرض الخطط الصالحة للقراءة فقط؛ لم تُحذف أو تُعدّل أي بيانات.</p>}
+    {store.error ? <p role="alert">{store.error}</p> : <LocalInstallments key={key}
+      records={store.records} today={localCivilDate(new Date())}
+      focusPlanId={showLegacy === !!legacy ? plan : undefined}
+      allowCreate={!showLegacy} allowMutations={!store.unreadable} save={store.save} />}
+    <p className="mt-4 text-xs text-muted-foreground">
+      {showLegacy ? "السجلات القديمة تبقى منفصلة." : "تُحفظ الخطط في هذا المتصفح لهذا الحساب فقط."} لا تُرحَّل إلى المحافظ أو دفتر الديون السحابي.
+    </p>
+  </div>;
 }

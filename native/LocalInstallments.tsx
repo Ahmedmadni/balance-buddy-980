@@ -1,15 +1,13 @@
-import { useRef, useState, type FormEvent } from "react";
+import "./installment-sales.css";
+import { formatInstallmentMinor as sar } from "../src/lib/offline/installment-debt-projection";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { applyInstallmentCommand, createInstallmentPlan, summarizeInstallmentPlan,
   type InstallmentPlan, type InstallmentTerms } from "../src/lib/offline/installment-contracts";
 
 import type { LocalInstallmentRecord } from "../src/lib/offline/purchase-installment-records";
 export type { LocalInstallmentRecord };
-type Props = { records: readonly LocalInstallmentRecord[]; today: string;
+type Props = { records: readonly LocalInstallmentRecord[]; today: string; focusPlanId?: string; allowCreate?: boolean; allowMutations?: boolean;
   save: (change: (records: readonly LocalInstallmentRecord[]) => LocalInstallmentRecord[]) => Promise<void> };
-const money = new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const sar = (v: number | bigint) => typeof v === "bigint"
-  ? money.format(v / 100n).replace(/٫٠٠$/, "٫" + new Intl.NumberFormat("ar-SA", {minimumIntegerDigits:2}).format(v % 100n))
-  : money.format(v / 100);
 const statusText = { paid: "مسدد", overdue: "متأخر", due: "مستحق اليوم", upcoming: "قادم", cancelled: "ملغى", active: "نشط" };
 const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
 function numeric(value: FormDataEntryValue | null, label: string, scale: number) {
@@ -44,8 +42,12 @@ function TermsForm({ submit, terms, merchant, today, busy }: { submit: (e: FormE
   </fieldset></form>;
 }
 
-export function LocalInstallments({ records, today, save }: Props) {
-  const [selected, select] = useState<string>();
+export function LocalInstallments({ records, today, focusPlanId, allowCreate = true, allowMutations = true, save }: Props) {
+  const [selected, select] = useState(focusPlanId);
+  const selectedPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focusPlanId) { select(focusPlanId); selectedPanel.current?.focus(); }
+  }, [focusPlanId]);
   const [query, search] = useState("");
   const [filter, setFilter] = useState("all");
   const [message, setMessage] = useState("");
@@ -56,10 +58,12 @@ export function LocalInstallments({ records, today, save }: Props) {
   const [editing, edit] = useState(false);
   const [cancelPending, setCancelPending] = useState(false);
   const [preview, setPreview] = useState<{ record: LocalInstallmentRecord; old?: InstallmentPlan; commandId: string }>();
-  const rows = records.map(record => ({ ...record, summary: summarizeInstallmentPlan(record.plan, today) }));
+  const rows = records.map(record => ({ ...record, summary: summarizeInstallmentPlan(record.plan,
+    record.plan.createdDate > today ? record.plan.createdDate : today) }));
+  const futureCount = rows.filter(row => row.plan.createdDate > today).length;
   const active = rows.find(x => x.plan.id === selected);
-  const alertCount = rows.filter(x => x.summary.dueMinor > 0).length;
-  const outstanding = rows.filter(x => x.summary.status === "active" &&
+  const alertCount = rows.filter(x => x.plan.createdDate <= today && x.summary.dueMinor > 0).length;
+  const outstanding = rows.filter(x => x.plan.createdDate <= today && x.summary.status === "active" &&
     normalize([x.merchant, x.summary.terms.customerId, x.summary.terms.saleId].join(" ")).includes(normalize(query)));
   const groups = (side: "merchant" | "customer") => {
     const totals = new Map<string, bigint>();
@@ -97,8 +101,8 @@ export function LocalInstallments({ records, today, save }: Props) {
       const { record, old } = preview;
       await save(latest => {
         if (latest.some(x => x.plan.id === record.plan.id && JSON.stringify(x) === JSON.stringify(record))) return [...latest];
-        const sale = normalize(summarizeInstallmentPlan(record.plan, today).terms.saleId);
-        if (latest.some(x => x.plan.id !== record.plan.id && normalize(summarizeInstallmentPlan(x.plan, today).terms.saleId) === sale))
+        const sale = normalize(record.plan.terms.saleId);
+        if (latest.some(x => x.plan.id !== record.plan.id && normalize(x.plan.terms.saleId) === sale))
           throw new Error("مرجع البيع مسجل بالفعل.");
         if (!old) return [...latest, record];
         const current = latest.find(x => x.plan.id === old.id);
@@ -118,8 +122,10 @@ export function LocalInstallments({ records, today, save }: Props) {
       const key = [planId, today, amountMinor].join("/");
       if (pendingPayment.current?.key !== key) pendingPayment.current = { key, id: crypto.randomUUID() };
       const id = pendingPayment.current.id;
-      await save(latest => latest.map(x => x.plan.id === planId
-        ? {...x, plan: applyInstallmentCommand(x.plan, { id, kind: "payment", date: today, amountMinor })} : x));
+      await save(latest => {
+        if (!latest.some(x => x.plan.id === planId)) throw new Error("الخطة غير موجودة.");
+        return latest.map(x => x.plan.id === planId
+        ? {...x, plan: applyInstallmentCommand(x.plan, { id, kind: "payment", date: today, amountMinor })} : x); });
       pendingPayment.current = undefined; setAmount(""); setMessage("تم تسجيل الدفعة للأقدم أولًا.");
     });
   }
@@ -132,7 +138,7 @@ export function LocalInstallments({ records, today, save }: Props) {
     });
   }
   const matching = rows.filter(x => normalize([x.merchant, x.summary.terms.customerId, x.summary.terms.saleId].join(" ")).includes(normalize(query)) &&
-    (filter === "all" || filter === "due" && x.summary.dueMinor > 0 || filter === "overdue" && x.summary.overdueMinor > 0 || filter === x.summary.status));
+    (filter === "all" || x.plan.createdDate <= today && (filter === "due" && x.summary.dueMinor > 0 || filter === "overdue" && x.summary.overdueMinor > 0 || filter === x.summary.status)));
 
   function schedule(s: ReturnType<typeof summarizeInstallmentPlan>) {
     return <><p>أساس الحساب (السعر النقدي): {sar(s.terms.saleMinor)} · المقدمة: {sar(s.terms.downPaymentMinor)} · أصل المبلغ بعد المقدمة: {sar(s.principalMinor)} ر.س</p><p>الزيادة الثابتة: {sar(s.markupMinor)} · إجمالي الاتفاق: {sar(s.grossAgreementMinor)} · إجمالي جدول الأقساط: {sar(s.totalMinor)} ر.س</p>
@@ -142,23 +148,37 @@ export function LocalInstallments({ records, today, save }: Props) {
           <td>{sar(row.amountMinor)}</td><td>{sar(row.paidMinor)}</td><td>{sar(row.balanceMinor)}</td><td>{row.paidMinor > 0 && row.balanceMinor > 0 && row.status !== "cancelled" ? "مسدد جزئيًا · " : ""}{statusText[row.status]}</td></tr>)}
       </tbody></table></div></>;
   }
-  return <section dir="rtl" lang="ar" aria-labelledby="local-installments-heading">
-    <h2 id="local-installments-heading">أقساط المبيعات</h2>
-    <p>زيادة ثابتة مرة واحدة على كامل السعر النقدي قبل خصم المقدمة، ويمكن أن تكون صفرًا. لا تركيب أو غرامات. تسجيل مستقل لا يغيّر رصيد المحافظ.</p>
+  return <section className="rasd-sales" dir="rtl" lang="ar" aria-labelledby="local-installments-heading">
+    <header className="rasd-sales-heading">
+      <div><h2 id="local-installments-heading">أقساط المبيعات</h2>
+      <p>سجّل خطة، وتابع الاستحقاقات والدفعات من مكان واحد.</p></div>
+      {allowCreate && <a className="rasd-sales-control" href="#rasd-sales-create" onClick={e => {
+        e.preventDefault();
+        const target = e.currentTarget.closest("section")?.querySelector<HTMLDetailsElement>("#rasd-sales-create");
+        if (target) { target.open = true; target.scrollIntoView({ block: "start" }); target.querySelector("input")?.focus(); }
+      }}>+ خطة جديدة</a>}
+    </header>
+    <div className="rasd-sales-metrics">
+      <div><small>المتبقي حسب البحث</small><strong>{sar(outstanding.reduce((n, row) => n + BigInt(row.summary.balanceMinor), 0n))} ر.س</strong></div>
+      <div><small>خطط لها مستحق حتى {today}</small><strong>{alertCount}</strong></div>
+    </div>
+    {futureCount > 0 && <p>هناك {futureCount} خطط بتاريخ تسجيل لاحق. المعاينة متاحة، والحركة لا تُحسب ضمن رصيد اليوم.</p>}
+    <p className="rasd-sales-hint">الزيادة تُحسب مرة واحدة على كامل السعر النقدي قبل المقدمة. لا تتحرك أرصدة المحافظ.</p>
     <p role="status">{message}</p>
-    <p>تنبيه داخل الشاشة: {alertCount} خطة لها مبالغ مستحقة حتى {today}.</p>
+    <div className="rasd-sales-filters">
     <label>بحث بالمرجع أو العميل أو التاجر <input value={query} onChange={e => search(e.target.value)} /></label>
     <label>فلتر الخطط <select value={filter} onChange={e => setFilter(e.target.value)}>
       <option value="all">الكل</option><option value="due">لها مستحق</option><option value="overdue">متأخرة</option>
       <option value="active">نشطة</option><option value="paid">مسددة</option><option value="cancelled">ملغاة</option>
-    </select></label>
-    <ul>{matching.map(x => <li key={x.plan.id}><button type="button" disabled={busy} onClick={() => {
+    </select></label></div>
+    {!matching.length && <p>لا توجد خطط مطابقة.</p>}
+    <ul className="rasd-sales-cards">{matching.map(x => <li key={x.plan.id}><button type="button" aria-pressed={x.plan.id === selected} disabled={busy} onClick={() => {
       select(x.plan.id); edit(false); setCancelPending(false); setPreview(undefined); setAmount(""); setMessage("");
-    }}>{x.summary.terms.saleId} | {x.summary.terms.customerId} | {statusText[x.summary.status]}</button></li>)}</ul>
+    }}><span><strong><bdi>{x.summary.terms.customerId}</bdi></strong><small><bdi>{x.summary.terms.saleId}</bdi> · {x.merchant}</small></span><span><strong>{sar(x.summary.balanceMinor)} ر.س</strong><small>{x.plan.createdDate > today ? "لاحقة" : statusText[x.summary.status]}</small></span></button></li>)}</ul>
     <details><summary>الأرصدة حسب العميل والتاجر</summary><h3>حسب العميل</h3><ul>{groups("customer").map(([k,v]) => <li key={k}>{k}: {sar(v)} ر.س</li>)}</ul>
       <h3>حسب التاجر</h3><ul>{groups("merchant").map(([k,v]) => <li key={k}>{k}: {sar(v)} ر.س</li>)}</ul></details>
-    {active && <article key={active.plan.id}><h3>{active.summary.terms.saleId} · {active.merchant}</h3>{schedule(active.summary)}
-      {active.summary.status === "active" && <>
+    {active && <article className="rasd-sales-detail" key={active.plan.id} ref={selectedPanel} tabIndex={-1}><h3>{active.summary.terms.saleId} · {active.merchant}</h3>{schedule(active.summary)}
+      {allowMutations && active.summary.status === "active" && active.plan.createdDate <= today && <>
         <form onSubmit={postPayment}><label>الدفعة (ر.س) <input required value={amount} inputMode="decimal" onChange={e => setAmount(e.target.value)} /></label>
           <button disabled={busy} type="submit">تسجيل الدفعة</button></form>
         <button disabled={busy || active.plan.commands.some(x => x.kind === "payment")} onClick={() => { edit(!editing); setPreview(undefined); }}>تعديل قبل الدفعات</button>
@@ -172,7 +192,7 @@ export function LocalInstallments({ records, today, save }: Props) {
           c.kind === "edit" ? "تعديل" : c.kind === "cancel" ? "إلغاء" : "عكس دفعة"}</li>)}
       </ul></details>}
     </article>}
-    <details><summary>إنشاء خطة أقساط</summary><TermsForm today={today} busy={busy} submit={e => previewTerms(e)} /></details>
+    {allowCreate && <details id="rasd-sales-create"><summary>إنشاء خطة أقساط</summary><TermsForm today={today} busy={busy} submit={e => previewTerms(e)} /></details>}
     {preview && <article aria-label="معاينة قبل الحفظ"><h3>معاينة قبل الحفظ</h3>{schedule(summarizeInstallmentPlan(preview.record.plan, today))}
       <button disabled={busy} onClick={savePreview}>اعتماد وحفظ</button>
       <button disabled={busy} onClick={() => setPreview(undefined)}>رجوع دون حفظ</button>
