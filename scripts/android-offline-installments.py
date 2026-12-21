@@ -2,6 +2,7 @@
 """CI-only Android installment-plan v5 lifecycle and encrypted restore."""
 import importlib.util
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -31,6 +32,8 @@ def save(label, operation):
 
 SALE = "OfflineSale9271"
 CUSTOMER = "OfflineSaleCustomer9271"
+MERCHANT = "OfflineSaleMerchant9271"
+REGISTERED = "٨٬٥٠٠٫٠٠"
 
 def enter_sale_field(label, value, previous=""):
     # WebView's form may intersect the sticky app header or tab bar.
@@ -79,15 +82,85 @@ def enter_sale_field(label, value, previous=""):
         time.sleep(.4)
     raise AssertionError("Cannot expose installment field " + label)
 
+def ui_label(node):
+    # Accessibility may add directional marks to RTL currency formatting.
+    raw = node.get("text") or node.get("content-desc") or ""
+    return " ".join(re.sub(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", raw).split())
+
+
+def sale_debt_button(nodes, balance):
+    headings = [node for node in nodes if ui_label(node).startswith(CUSTOMER + " ")]
+    if not headings:
+        return None
+    assert len(headings) == 1, "Purchase customer appears more than once"
+    heading = headings[0]
+    assert ui_label(heading) == f"{CUSTOMER} {balance} ر.س", "Incorrect purchase customer balance"
+    parent = {child: node for node in nodes for child in node}
+    customer = parent.get(heading)
+    section = parent.get(customer)
+    if customer is None or section is None:
+        return None
+    section_labels = [ui_label(node) for node in section.iter("node")]
+    if "ذمم أقساط المبيعات" not in section_labels:
+        return None
+    assert section_labels.count(SALE) == 1, "Sale registration missing or duplicated in Debts"
+    assert section_labels.count("تسجيل خطة ·") == 1, "Expected one registration movement"
+    labels = [ui_label(node) for node in customer.iter("node")]
+    assert labels.index("تسجيل خطة ·") + 1 == labels.index(SALE), "Wrong registration reference"
+    assert any(re.fullmatch(r"\d{4}-\d{2}-\d{2}", label) for label in labels), "Missing registration date"
+    assert labels.count(f"عند التسجيل: {REGISTERED} ر.س") == 1, "Original registration amount changed"
+    assert labels.count(f"المتبقي: {balance} ر.س") == 1, "Incorrect registration remaining balance"
+    controls = [node for node in customer.iter("node") if ui_label(node) == "متابعة في الأقساط"]
+    assert len(controls) == 1, "Expected exactly one link to the registered sale"
+    button = controls[0]
+    return button if button.get("clickable") == "true" and button.get("enabled") == "true" else None
+
+
+def sale_detail_heading(nodes):
+    expected = f"{SALE} · {MERCHANT}"
+    exact = [node for node in nodes if ui_label(node) == expected]
+    if exact:
+        assert len(exact) == 1, "Ambiguous purchase plan detail title"
+        return exact[0]
+    # A WebView may expose individual text runs, not the combined heading.
+    for node in nodes:
+        if [ui_label(child) for child in node] == [SALE, "·", MERCHANT]:
+            return node
+    return None
+
+
+def find_sale_ui(match, description):
+    # Acknowledged section navigation resets scroll to the top. Offscreen
+    # Android nodes have zero bounds, even when the full XML contains them.
+    for step in range(20):
+        nodes = p.nodes()
+        view = next((node for node in nodes if p.visible(node) and node.get("class") == "android.webkit.WebView"), None)
+        x1, y1, x2, y2 = t.bounds(view) if view is not None else (0, 0, 0, 0)
+        assert y2 > y1, "No Android WebView for purchase installment acceptance"
+        h = y2 - y1
+        node = match(nodes)
+        reverse = step >= 10
+        if node is not None and p.visible(node):
+            _, top, _, bottom = t.bounds(node)
+            if top >= y1 + .13*h and bottom <= y1 + .86*h:
+                return node
+            reverse = top < y1 + .13*h
+        x = (x1 + x2)//2
+        a, b = y1 + int(.73*h), y1 + int(.38*h)
+        if reverse:
+            a, b = b, a
+        p.shell("input", "swipe", str(x), str(a), str(x), str(b), "450")
+        time.sleep(.4)
+    return p.wait_for(lambda _nodes: None, description, timeout=0)
+
+
 def verify_sale_snapshot(balance):
     d.debts_tab()
-    t.locate("ذمم أقساط المبيعات")
-    t.locate(CUSTOMER)
-    t.locate(SALE)
-    t.locate(balance)
-    tap("متابعة في الأقساط")
-    t.locate("أقساط المبيعات")
-    t.locate(SALE + " · OfflineSaleMerchant9271")
+    follow = find_sale_ui(lambda nodes: sale_debt_button(nodes, balance), "sale registration and exact customer balance in Debts")
+    p.tap(follow)
+    p.wait_text("أقساط المبيعات")
+    find_sale_ui(sale_detail_heading, "same purchase plan detail title after Debts shortcut")
+
 
 def check_sales_debt_projection():
     e.open_vault("1,234.56")
@@ -96,7 +169,7 @@ def check_sales_debt_projection():
     tap("إنشاء خطة أقساط")
     enter_sale_field("مرجع البيع الفريد","OfflineSale9271")
     enter_sale_field("العميل",CUSTOMER)
-    enter_sale_field("التاجر","OfflineSaleMerchant9271")
+    enter_sale_field("التاجر",MERCHANT)
     enter_sale_field("السعر النقدي (ر.س)","10000")
     enter_sale_field("الدفعة المقدمة (ر.س)","2000","0")
     enter_sale_field("زيادة متفق عليها (%)","5","0")
