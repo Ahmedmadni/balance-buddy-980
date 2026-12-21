@@ -145,8 +145,9 @@ function PeoplePage() {
         </button>
         {showLegacySales && <>
           <p className="my-2 text-muted-foreground">بيانات محلية قديمة بلا حساب مالك. لا تدخل في رصيد أي شخص سحابي.</p>
+          {!!legacySales.unreadable && <p role="alert">رصدنا {legacySales.unreadable} سجل قديم غير صالح أو مكرر. الأرصدة أدناه للخطط المقروءة فقط؛ النسخة الأصلية محفوظة.</p>}
           {legacySales.error && <p role="alert">{legacySales.error}</p>}
-          {!legacySales.error && !legacySales.records.length && <p>لا توجد خطط قديمة في هذا المتصفح.</p>}
+          {!legacySales.error && !legacySales.unreadable && !legacySales.records.length && <p>لا توجد خطط قديمة في هذا المتصفح.</p>}
           <InstallmentDebtSummary records={legacySales.records} today={localCivilDate(new Date())} title="ذمم السجلات القديمة"
             followPlan={id => <Link className="rasd-sales-control" to="/app/installments" search={{ plan: id, legacy: true }}>متابعة السجل القديم</Link>} />
         </>}
@@ -176,7 +177,7 @@ function PeoplePage() {
 
       <div className="relative">
         <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث عن شخص..." className="pr-9" />
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="ابحث في دفتر الديون السحابي" placeholder="ابحث في دفتر الديون السحابي..." className="pr-9" />
       </div>
 
       {isLoading ? (

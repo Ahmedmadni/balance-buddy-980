@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import {
-  parseInstallmentStorage, WEB_INSTALLMENTS_UPDATED, writeInstallmentStorage,
+  readInstallmentStorage, LEGACY_INSTALLMENTS_KEY, WEB_INSTALLMENTS_UPDATED, writeInstallmentStorage,
 } from "@/lib/offline/web-installment-storage";
 import type { LocalInstallmentRecord } from "@/lib/offline/purchase-installment-records";
 
 const FAILED = "تعذر قراءة خطط الأقساط المحلية. لم تُستبدل البيانات.";
 function read(key: string | null) {
-  if (!key) return { key, records: [], error: "" };
-  try { return { key, records: parseInstallmentStorage(localStorage.getItem(key)), error: "" }; }
-  catch { return { key, records: [], error: FAILED }; }
+  if (!key) return { key, records: [], error: "", unreadable: 0 };
+  try {
+    return { key, ...readInstallmentStorage(localStorage.getItem(key), key === LEGACY_INSTALLMENTS_KEY), error: "" };
+  }
+  catch { return { key, records: [], error: FAILED, unreadable: 0 }; }
 }
 
 export function useWebInstallments(key: string | null) {

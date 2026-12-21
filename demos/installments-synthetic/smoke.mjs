@@ -9,6 +9,18 @@ try {
     page.on("pageerror", e => errors.push(e.message));
     page.on("request", r => {if (/^https?:/.test(r.url())) requests.push(r.url());});
     await page.goto(pathToFileURL(process.argv[2]).href);
+    // Old/restored future-dated plans must not block ordinary plan registration.
+    await page.evaluate(() => localStorage.setItem("rasd-synthetic-purchase-installments-v1", JSON.stringify([{
+      merchant: "تاجر لاحق",
+      plan: { id:"future", createdDate:"2027-01-03", createCommandId:"future-created", commands:[],
+        terms:{ saleId:"LATER-1",customerId:"عميل لاحق",saleMinor:10000,downPaymentMinor:0,markupBps:0,
+          installmentCount:2,firstDueDate:"2027-01-03",cadence:"monthly" } },
+    }])));
+    await page.reload();
+    await page.getByLabel("فلتر الخطط").selectOption("due");
+    assert.equal(await page.getByRole("button",{name:/LATER-1/}).count(),0);
+    await page.getByLabel("فلتر الخطط").selectOption("all");
+    assert.equal(await page.getByRole("button",{name:/LATER-1/}).count(),1);
     await page.getByText("إنشاء خطة أقساط", {exact:true}).click();
     await page.getByLabel("مرجع البيع الفريد").fill("DEMO-1");
     await page.getByLabel("العميل", {exact:true}).fill("عميل اختبار");
@@ -44,9 +56,10 @@ try {
     await page.getByRole("button",{name:"تسجيل الدفعة"}).dblclick();
     await page.getByText("تم تسجيل الدفعة للأقدم أولًا.", {exact:true}).waitFor();
     let result = await page.evaluate(() => JSON.parse(localStorage.getItem("rasd-synthetic-purchase-installments-v1")));
-    assert.equal(result.length,1);
-    assert.equal(result[0].plan.commands.length,1);
-    assert.equal(result[0].plan.commands[0].amountMinor,50000);
+    assert.equal(result.length,2);
+    const saved = result.find(row => row.plan.terms.saleId === "DEMO-1");
+    assert.equal(saved.plan.commands.length,1);
+    assert.equal(saved.plan.commands[0].amountMinor,50000);
     assert.equal(await page.locator("tbody tr").count(),3);
     assert.match(await page.locator("tbody tr").first().innerText(),/مسدد جزئيًا/);
     await page.getByRole("button",{name:"الديون",exact:true}).click();

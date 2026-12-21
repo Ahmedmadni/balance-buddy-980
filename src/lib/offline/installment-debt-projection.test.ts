@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { applyInstallmentCommand, createInstallmentPlan } from "./installment-contracts";
 import { formatInstallmentMinor, projectInstallmentDebts } from "./installment-debt-projection";
 import { localCivilDate } from "./report-periods";
-import { installmentAccountKey, LEGACY_INSTALLMENTS_KEY, parseInstallmentStorage, writeInstallmentStorage } from "./web-installment-storage";
+import { installmentAccountKey, LEGACY_INSTALLMENTS_KEY, parseInstallmentStorage, readInstallmentStorage, writeInstallmentStorage } from "./web-installment-storage";
 
 const today = "2027-01-01";
 function record(id: string, customerId = "عميل اختبار", createdDate = today) {
@@ -51,4 +51,16 @@ test("web writes never read or copy pre-account legacy records or another accoun
   expect(storage.getItem(b)).toBe(JSON.stringify({ unexpected: true }));
   expect(() => writeInstallmentStorage(storage,a,current => [...current, record("A")])).toThrow();
   expect(parseInstallmentStorage(storage.getItem(a))).toHaveLength(1);
+});
+
+test("legacy browser retains more than 100 plans and shows valid rows without rewriting corrupt records", () => {
+  const many = Array.from({ length: 105 }, (_, i) => record("legacy-" + i));
+  expect(parseInstallmentStorage(JSON.stringify(many))).toHaveLength(105);
+  const corrupt = JSON.stringify([...many, { merchant: null }, many[0]]);
+  expect(readInstallmentStorage(corrupt, true)).toMatchObject({ unreadable: 2 });
+  expect(readInstallmentStorage(corrupt, true).records).toHaveLength(105);
+  let written = false;
+  expect(() => writeInstallmentStorage({ getItem: () => corrupt, setItem: () => { written = true; } },
+    LEGACY_INSTALLMENTS_KEY, (valid) => [...valid])).toThrow();
+  expect(written).toBe(false);
 });

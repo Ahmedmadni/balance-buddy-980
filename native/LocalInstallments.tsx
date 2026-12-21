@@ -6,7 +6,7 @@ import { applyInstallmentCommand, createInstallmentPlan, summarizeInstallmentPla
 
 import type { LocalInstallmentRecord } from "../src/lib/offline/purchase-installment-records";
 export type { LocalInstallmentRecord };
-type Props = { records: readonly LocalInstallmentRecord[]; today: string; focusPlanId?: string; allowCreate?: boolean;
+type Props = { records: readonly LocalInstallmentRecord[]; today: string; focusPlanId?: string; allowCreate?: boolean; allowMutations?: boolean;
   save: (change: (records: readonly LocalInstallmentRecord[]) => LocalInstallmentRecord[]) => Promise<void> };
 const statusText = { paid: "مسدد", overdue: "متأخر", due: "مستحق اليوم", upcoming: "قادم", cancelled: "ملغى", active: "نشط" };
 const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
@@ -42,7 +42,7 @@ function TermsForm({ submit, terms, merchant, today, busy }: { submit: (e: FormE
   </fieldset></form>;
 }
 
-export function LocalInstallments({ records, today, focusPlanId, allowCreate = true, save }: Props) {
+export function LocalInstallments({ records, today, focusPlanId, allowCreate = true, allowMutations = true, save }: Props) {
   const [selected, select] = useState(focusPlanId);
   const selectedPanel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -101,8 +101,8 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
       const { record, old } = preview;
       await save(latest => {
         if (latest.some(x => x.plan.id === record.plan.id && JSON.stringify(x) === JSON.stringify(record))) return [...latest];
-        const sale = normalize(summarizeInstallmentPlan(record.plan, today).terms.saleId);
-        if (latest.some(x => x.plan.id !== record.plan.id && normalize(summarizeInstallmentPlan(x.plan, today).terms.saleId) === sale))
+        const sale = normalize(record.plan.terms.saleId);
+        if (latest.some(x => x.plan.id !== record.plan.id && normalize(x.plan.terms.saleId) === sale))
           throw new Error("مرجع البيع مسجل بالفعل.");
         if (!old) return [...latest, record];
         const current = latest.find(x => x.plan.id === old.id);
@@ -138,7 +138,7 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
     });
   }
   const matching = rows.filter(x => normalize([x.merchant, x.summary.terms.customerId, x.summary.terms.saleId].join(" ")).includes(normalize(query)) &&
-    (filter === "all" || filter === "due" && x.summary.dueMinor > 0 || filter === "overdue" && x.summary.overdueMinor > 0 || filter === x.summary.status));
+    (filter === "all" || x.plan.createdDate <= today && (filter === "due" && x.summary.dueMinor > 0 || filter === "overdue" && x.summary.overdueMinor > 0 || filter === x.summary.status)));
 
   function schedule(s: ReturnType<typeof summarizeInstallmentPlan>) {
     return <><p>أساس الحساب (السعر النقدي): {sar(s.terms.saleMinor)} · المقدمة: {sar(s.terms.downPaymentMinor)} · أصل المبلغ بعد المقدمة: {sar(s.principalMinor)} ر.س</p><p>الزيادة الثابتة: {sar(s.markupMinor)} · إجمالي الاتفاق: {sar(s.grossAgreementMinor)} · إجمالي جدول الأقساط: {sar(s.totalMinor)} ر.س</p>
@@ -178,7 +178,7 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
     <details><summary>الأرصدة حسب العميل والتاجر</summary><h3>حسب العميل</h3><ul>{groups("customer").map(([k,v]) => <li key={k}>{k}: {sar(v)} ر.س</li>)}</ul>
       <h3>حسب التاجر</h3><ul>{groups("merchant").map(([k,v]) => <li key={k}>{k}: {sar(v)} ر.س</li>)}</ul></details>
     {active && <article className="rasd-sales-detail" key={active.plan.id} ref={selectedPanel} tabIndex={-1}><h3>{active.summary.terms.saleId} · {active.merchant}</h3>{schedule(active.summary)}
-      {active.summary.status === "active" && active.plan.createdDate <= today && <>
+      {allowMutations && active.summary.status === "active" && active.plan.createdDate <= today && <>
         <form onSubmit={postPayment}><label>الدفعة (ر.س) <input required value={amount} inputMode="decimal" onChange={e => setAmount(e.target.value)} /></label>
           <button disabled={busy} type="submit">تسجيل الدفعة</button></form>
         <button disabled={busy || active.plan.commands.some(x => x.kind === "payment")} onClick={() => { edit(!editing); setPreview(undefined); }}>تعديل قبل الدفعات</button>
