@@ -18,6 +18,56 @@ def manage():
     p.tap(t.locate("إدارة التصنيفات المالية"))
     t.locate("اسم التصنيف")
 
+def enter_category_entry_amount(value):
+    """Enter the amount only when the whole labeled input clears fixed chrome."""
+    label = "المبلغ بالريال"
+
+    def amount_field(ns):
+        edits = [n for n in ns if p.visible(n) and n.get("class") == "android.widget.EditText"
+                 and n.get("enabled") == "true"]
+        direct = next((n for n in edits if label in (n.get("text"), n.get("content-desc"))), None)
+        if direct is not None:
+            return direct
+        caption = next((n for n in ns if p.visible(n) and label in (n.get("text"), n.get("content-desc"))), None)
+        if caption is None:
+            return None
+        bottom = t.bounds(caption)[3]
+        nearby = [n for n in edits if bottom - 12 <= t.bounds(n)[1] <= bottom + 96]
+        return min(nearby, key=lambda n: t.bounds(n)[1]) if nearby else None
+
+    t.locate(label)
+    for _ in range(8):
+        ns = p.nodes()
+        view = next(n for n in ns if p.visible(n) and n.get("class") == "android.webkit.WebView")
+        x1, y1, x2, y2 = t.bounds(view)
+        height = y2 - y1
+        top, bottom = y1 + int(.15 * height), y1 + int(.85 * height)
+        field = amount_field(ns)
+        if field is not None and top <= t.bounds(field)[1] < t.bounds(field)[3] <= bottom:
+            p.tap(field)
+
+            def focused_amount(current, expected=None):
+                node = amount_field(current)
+                if node is None or node.get("focused") != "true":
+                    return None
+                return node if expected is None or node.get("text") == expected else None
+
+            p.wait_for(focused_amount, "focused categorized-entry amount")
+            p.shell("input", "text", value)
+            p.wait_for(lambda current: focused_amount(current, value), "typed categorized-entry amount")
+            if re.search(r"mInputShown=true|mIsInputViewShown=true", p.shell("dumpsys", "input_method")):
+                p.shell("input", "keyevent", "4")
+                time.sleep(.4)
+            return
+        x = (x1 + x2) // 2
+        a, b = y1 + int(.76 * height), y1 + int(.32 * height)
+        if field is not None and t.bounds(field)[1] < top:
+            a, b = b, a
+        p.shell("input", "swipe", str(x), str(a), str(x), str(b), "450")
+        time.sleep(.4)
+    raise AssertionError("Cannot expose categorized-entry amount between fixed header and tabs")
+
+
 def report(name, snapshot):
     p.tap(t.locate("عرض التقارير المالية",control=True))
     t.choose("حالة الفترة","الفترة الجارية حتى اليوم")
@@ -55,7 +105,7 @@ def main(apk):
     e.entries_tab()
     t.choose("المحفظة",p.WALLET)
     t.choose("التصنيف (اختياري)",NAME)
-    p.enter_labeled("المبلغ بالريال","34.56")
+    enter_category_entry_amount("34.56")
     p.tap(t.locate("حفظ الحركة محليًا",control=True))
     assigned=e.wait_envelope_change(created,"assign category")
     e.open_vault("1,200.00")

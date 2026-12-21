@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { LocalInstallments } from "./LocalInstallments";
+import type { LocalInstallmentRecord } from "../src/lib/offline/purchase-installment-records";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -35,7 +37,7 @@ import logoSrc from "../assets/logo.svg";
 import "./styles.css";
 
 type Stage = "loading" | "setup" | "locked" | "open" | "show-recovery" | "recover-vault" | "failed";
-type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports";
+type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports" | "installment-sales";
 const today = () => localCivilDate(new Date());
 const stamp = () => new Date().toISOString();
 const fmt = (halalas: number) => Number.isSafeInteger(halalas) ? formatReportMinor(halalas) : (halalas / 100).toLocaleString("en-US", {
@@ -46,6 +48,16 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر �
 function OfflineRasd() {
   const [stage, setStage] = useState<Stage>("loading");
   const [tab, setTab] = useState<Tab>("home");
+  const [sectionNavigation, setSectionNavigation] = useState(0);
+  // Reset scroll only for deliberate section navigation. Setup, recovery,
+  // lock and unlock must retain their existing WebView scroll behavior.
+  function navigateSection(next: Tab) {
+    setTab(next);
+    setSectionNavigation(revision => revision + 1);
+  }
+  useLayoutEffect(() => {
+    if (sectionNavigation !== 0) window.scrollTo(0, 0);
+  }, [sectionNavigation]);
   const [file, setFile] = useState<RasdVaultFile | null>(null);
   const [deviceAccess, setDeviceAccess] = useState<DeviceUnlockProbe>({
     supported: false, enabled: false, matchesVault: false,
@@ -307,11 +319,14 @@ function OfflineRasd() {
     };
   }, [lock]);
 
-  async function action(fn: () => Promise<void>) {
-    if (busyRef.current) return;
+  async function action(fn: () => Promise<void>, propagate = false) {
+    if (busyRef.current) {
+      if (propagate) throw new Error("هناك عملية حفظ جارية.");
+      return;
+    }
     busyRef.current = true;
     setBusy(true); setError(""); setInfo("");
-    try { await fn(); } catch (e) { setError(errorText(e)); }
+    try { await fn(); } catch (e) { setError(errorText(e)); if (propagate) throw e; }
     finally { setBusy(false); busyRef.current = false; }
   }
   function adopt(v: RasdVaultFile, value: OpenedVault) {
@@ -396,11 +411,12 @@ function OfflineRasd() {
     });
   }
 
-  async function commit(next: LocalLedger, resetSharedForm = true) {
+  async function commit(next: LocalLedger, resetSharedForm = true, nextPurchasePlans?: LocalInstallmentRecord[]) {
     const session=opened.current, snapshot=fileRef.current, epoch=lockEpoch.current;
     if (!session || !snapshot) throw new Error("افتح الخزنة أولًا.");
     const authorized=()=>lockEpoch.current===epoch && opened.current===session && fileRef.current===snapshot;
-    const result = await sealVault(snapshot, session.keyBytes, next);
+    const purchasePlans = nextPurchasePlans ?? session.purchaseInstallments;
+    const result = await sealVault(snapshot, session.keyBytes, next, purchasePlans);
     await saveDeviceVault(result,authorized);
     const mayAdopt=authorized();
     fileRef.current = result;
@@ -409,6 +425,7 @@ function OfflineRasd() {
     // redisplay the financial ledger after a concurrent lock.
     if (!mayAdopt) { lock(); setStage("locked"); return; }
     session.ledger = next;
+    session.purchaseInstallments = purchasePlans;
     setLedger(next);
     if (resetSharedForm) { setName(""); setAmount(""); setNote(""); }
     setInfo("تم الحفظ محليًا على الهاتف بعد تشفير البيانات.");
@@ -805,6 +822,8 @@ function OfflineRasd() {
         return;
       }
       adopt(importing,recovered);
+      // The restore form may be scrolled down; show the adopted Home summary.
+      navigateSection("home");
       setInfo("اكتملت استعادة النسخة المشفرة محليًا. راجع المحافظ والأرصدة.");
     });
   }
@@ -898,7 +917,7 @@ function OfflineRasd() {
     <Field label={importMethod==="password"?"كلمة مرور النسخة":"رمز استرداد النسخة"}><input disabled={busy} type="password" value={importPassword} onChange={e=>{importRevision.current++;setImportPassword(e.target.value);setImportPreview(null);setImportConfirm("");}}/></Field>
     <button className="secondary full" disabled={busy||!importPassword} onClick={previewBackup}>فحص ومعاينة النسخة</button>
     {!!importPreview && <>
-      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}{importPreview.summary.installmentPlans !== undefined ? `، ${importPreview.summary.installmentPlans} خطط أقساط` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
+      <p role="status">تم التحقق من النسخة: {importPreview.summary.wallets} محافظ، {importPreview.summary.entries} حركات، {importPreview.summary.debts} ديون{importPreview.summary.transfers !== undefined ? `، ${importPreview.summary.transfers} تحويلات` : ""}{importPreview.summary.categories !== undefined ? `، ${importPreview.summary.categories} تصنيفات` : ""}{importPreview.summary.settlements !== undefined ? `، ${importPreview.summary.settlements} تسويات` : ""}{importPreview.summary.installmentPlans !== undefined ? `، ${importPreview.summary.installmentPlans} خطط أقساط` : ""}{importPreview.summary.purchaseInstallments !== undefined ? `، ${importPreview.summary.purchaseInstallments} خطة أقساط مبيعات` : ""}. إجمالي الأرصدة: {fmt(importPreview.summary.balanceMinor)}.</p>
       {!!file && <Field label="كلمة المرور الرئيسية للخزنة الحالية"><input disabled={busy} type="password" autoComplete="current-password" value={importMaster} onChange={e=>setImportMaster(e.target.value)}/></Field>}
       <Field label="للتأكيد، اكتب «استبدال» أو RESTORE"><input disabled={busy} value={importConfirm} onChange={e=>setImportConfirm(e.target.value)} /></Field>
       <button className="danger full" disabled={busy||!isRestoreConfirmation(importConfirm)||!!file&&!importMaster} onClick={restoreBackup}><FileUp size={18}/> استعادة النسخة المشفرة</button>
@@ -1007,10 +1026,21 @@ function OfflineRasd() {
         {tab === "home" && <>
           <div className="summary-card"><span>إجمالي أرصدة المحافظ</span><strong>{fmt(totalBalance)}</strong><small>العملة: ريال سعودي — جميع الحسابات محلية</small></div>
           <div className="stats"><div><small>المبالغ المستحقة لك</small><b>{owed}</b></div><div><small>المبالغ المستحقة عليك</small><b>{payable}</b></div></div>
-          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();setTab("reports")}}>عرض التقارير المالية</button>
+          <button className="primary full" disabled={busy} onClick={()=>{clearDebtForm();navigateSection("installment-sales")}}>أقساط المبيعات</button>
+          <button className="secondary full" disabled={busy} onClick={()=>{clearDebtForm();navigateSection("reports")}}>عرض التقارير المالية</button>
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
-        {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();setTab("home")}}/>}
+        {tab === "installment-sales" && <section className="panel">
+          <button className="secondary full" disabled={busy} onClick={()=>navigateSection("home")}>العودة إلى الرئيسية</button>
+          <LocalInstallments today={today()}
+          records={opened.current?.purchaseInstallments ?? []}
+          save={change => action(async () => {
+            const session = opened.current;
+            if (!session) throw new Error("افتح الخزنة أولًا.");
+            const nextPlans = change(session.purchaseInstallments ?? []);
+            await commit(session.ledger, false, nextPlans);
+          }, true)} /></section>}
+        {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();navigateSection("home")}}/>}
         {tab === "wallets" && <section className="panel"><h2><Wallet size={22}/> المحافظ</h2>
           <Field label="اسم المحفظة"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
           <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
@@ -1104,7 +1134,7 @@ function OfflineRasd() {
             {/* Reuse mounted controls in all debt modes: Android WebView can omit
                 newly inserted conditional controls from its accessibility tree. */}
             <Field label="اسم الطرف"><input disabled={busy||deletingDebt!==null||settlingDebt!==null||reversingSettlement!==null} value={activeDebt?.person??name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
-            <Field label={settlingDebt!==null?(activeDebt?.direction==="owed_to_me"?"المحفظة المستلمة":"المحفظة التي سيتم السداد منها"):"النوع"}>
+            <Field label={settlingDebt!==null?(activeDebt?.direction==="owed_to_me"?"المحفظة المستلمة":"المحفظة التي سيتم السداد منها"):"نوع الدين"}>
               <select disabled={busy||deletingDebt!==null||reversingSettlement!==null||(settlingDebt===null&&editingDebt!==null&&ledger.settlements!==undefined&&ledger.settlements.some(p=>p.debtId===editingDebt))}
                 value={settlingDebt!==null?settlementWallet:direction} onChange={e=>settlingDebt!==null?setSettlementWallet(e.target.value):setDirection(e.target.value as "owed_to_me"|"i_owe")}>
                 {settlingDebt!==null?ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>):<><option value="owed_to_me">مستحق لي</option><option value="i_owe">مستحق عليّ</option></>}
@@ -1245,7 +1275,7 @@ function OfflineRasd() {
     </main>
     {stage === "open" && <nav className="bottom-tabs" aria-label="تنقل رصد المحلي">
       {([["home","الرئيسية",Wallet],["wallets","المحافظ",Wallet],["entries","الحركات",ArrowDownLeft],["debts","الديون",HandCoins],["backup","النسخ",FileDown]] as const).map(([id,label,Icon])=>
-        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");clearEntryForm();clearCategoryForm();clearDebtForm();setTab(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
+        <button key={id} aria-label={"تبويب "+label} aria-current={tab===id?"page":undefined} onClick={()=>{if(busyRef.current)return;clearAppLockForm();clearImport();setCurrentMaster("");setDeviceMaster("");setPassword("");setVerify("");clearEntryForm();clearCategoryForm();clearDebtForm();navigateSection(id);setError("");setInfo("");setName("");setAmount("");setNote("")}} className={tab===id?"active":""}><Icon size={20}/><span>{label}</span></button>
       )}
     </nav>}
     <footer>رصد — خزنة محلية مشفرة • إصدار تجريبي مستقل • لا يستخدم خادمًا لحفظ البيانات</footer>

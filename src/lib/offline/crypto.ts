@@ -1,3 +1,4 @@
+import { decodePurchaseInstallments, type LocalInstallmentRecord } from "./purchase-installment-records";
 import { emptyLedger, validateLedger, type LocalLedger } from "./ledger";
 
 const encoder = new TextEncoder();
@@ -15,7 +16,7 @@ export interface RasdVaultFile {
   recovery: EncryptedPart;
   vault: EncryptedPart;
 }
-export interface OpenedVault { keyBytes: Uint8Array; ledger: LocalLedger; }
+export interface OpenedVault { keyBytes: Uint8Array; ledger: LocalLedger; purchaseInstallments?: LocalInstallmentRecord[]; }
 export interface CreatedVault extends OpenedVault {
   file: RasdVaultFile; recoveryCode: string;
 }
@@ -82,7 +83,16 @@ async function decryptLedger(file: RasdVaultFile, keyBytes: Uint8Array): Promise
   try {
     if (keyBytes.length !== 32) throw new Error("مفتاح الخزنة غير صالح.");
     plain = await decrypt(await importAes(keyBytes), file.vault);
-    const ledger = validateLedger(JSON.parse(decoder.decode(plain)));
+    const payload: unknown = JSON.parse(decoder.decode(plain));
+    if (payload && typeof payload === "object" && "schema" in payload && payload.schema === "rasd-device-payload-v2") {
+      if (!("ledger" in payload) || !("purchaseInstallments" in payload) || Object.keys(payload).length !== 3)
+        throw new Error("صيغة سجل الخزنة غير صالحة.");
+      const ledger = validateLedger(payload.ledger);
+      const purchaseInstallments = decodePurchaseInstallments(payload.purchaseInstallments);
+      opened = true;
+      return { keyBytes, ledger, purchaseInstallments };
+    }
+    const ledger = validateLedger(payload);
     opened = true;
     return { keyBytes, ledger };
   } catch {
@@ -149,9 +159,20 @@ export async function unlockWithRecoveryCode(file: RasdVaultFile, code: string):
   } catch { throw new Error("رمز الاسترداد غير صحيح أو النسخة تالفة."); }
   finally { raw?.fill(0); }
 }
-export async function sealVault(file: RasdVaultFile, keyBytes: Uint8Array, ledger: LocalLedger): Promise<RasdVaultFile> {
+export async function sealVault(file: RasdVaultFile, keyBytes: Uint8Array, ledger: LocalLedger, purchaseInstallments?: readonly LocalInstallmentRecord[]): Promise<RasdVaultFile> {
   validateLedger(ledger);
-  const plain = encoder.encode(JSON.stringify(ledger));
+  // Main's device session always supplies its authenticated records on every save.
+  // Refuse a legacy caller that would otherwise overwrite a versioned wrapper.
+  if (purchaseInstallments === undefined) {
+    const current = await unlockWithDeviceKey(file, keyBytes);
+    try {
+      if (current.purchaseInstallments !== undefined) throw new Error("يلزم حفظ سجل أقساط المبيعات مع الخزنة.");
+    } finally { current.keyBytes.fill(0); }
+  }
+  const payload = purchaseInstallments === undefined ? ledger : {
+    schema: "rasd-device-payload-v2", ledger, purchaseInstallments: decodePurchaseInstallments(purchaseInstallments),
+  };
+  const plain = encoder.encode(JSON.stringify(payload));
   try { return { ...file, vault: await encrypt(await importAes(keyBytes), plain) }; }
   finally { plain.fill(0); }
 }

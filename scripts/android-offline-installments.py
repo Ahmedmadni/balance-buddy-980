@@ -33,7 +33,18 @@ def main(apk):
     assert p.shell("getprop","ro.kernel.qemu").strip()=="1" or p.shell("getprop","ro.boot.qemu").strip()=="1"
     assert p.shell("settings","get","global","wifi_on").strip()=="0"
     assert p.shell("settings","get","global","mobile_data").strip()=="0"
-    d.reopen("1,234.56")
+    # Purchase plans have their own Home shortcut; they are not debt plans.
+    # Read-only reachability must leave the encrypted snapshot unchanged.
+    e.open_vault("1,234.56")
+    before = p.envelope()
+    tap("أقساط المبيعات")
+    p.wait_text("أقساط المبيعات")
+    p.wait_text("العودة إلى الرئيسية")
+    tap("العودة إلى الرئيسية")
+    p.wait_text("إجمالي أرصدة المحافظ")
+    assert p.envelope() == before, "Reading purchase plans rewrote the vault"
+    print("PASS: purchase-installments Home shortcut opens the native section and returns without writing.")
+    d.debts_tab()
     d.add_debt(PERSON,"مستحق لي","100.00","Synthetic_CI_installment")
     tap("إنشاء خطة أقساط")
     p.enter_labeled(COUNT,"3")
