@@ -14,7 +14,6 @@ import { AdSlot } from "@/components/ads/AdSlot";
 import { normalizeContactName } from "@/lib/contacts/encoding";
 import { InstallmentDebtSummary } from "../../../native/InstallmentDebtSummary";
 import { useWebInstallments } from "@/hooks/use-web-installments";
-import { installmentAccountKey, LEGACY_INSTALLMENTS_KEY } from "@/lib/offline/web-installment-storage";
 import { localCivilDate } from "@/lib/offline/report-periods";
 import "../../../native/installment-sales.css";
 import { QueryErrorState } from "@/components/QueryErrorState";
@@ -41,10 +40,7 @@ type Contact = { id: string; name: string; phone: string | null };
 function PeoplePage() {
   const qc = useQueryClient();
   const { user } = Route.useRouteContext();
-  const [legacyOwner, setLegacyOwner] = useState<string | null>(null);
-  const showLegacySales = legacyOwner === user.id;
-  const sales = useWebInstallments(installmentAccountKey(user.id));
-  const legacySales = useWebInstallments(showLegacySales ? LEGACY_INSTALLMENTS_KEY : null);
+  const sales = useWebInstallments(user.id);
   const [search, setSearch] = useState("");
   const [openNew, setOpenNew] = useState(false);
   const [drawerId, setDrawerId] = useState<string | null>(null);
@@ -139,19 +135,6 @@ function PeoplePage() {
       {sales.error && <p role="alert">{sales.error}</p>}
       <InstallmentDebtSummary records={sales.records} today={localCivilDate(new Date())} title="ذمم أقساط المبيعات المحلية"
         followPlan={id => <Link className="rasd-sales-control" to="/app/installments" search={{ plan: id }}>متابعة في الأقساط</Link>} />
-      <div className="rounded-2xl border border-border p-3 text-sm">
-        <button type="button" className="rasd-sales-control" onClick={() => setLegacyOwner(showLegacySales ? null : user.id)}>
-          {showLegacySales ? "إخفاء أقساط المتصفح القديمة" : "عرض أقساط المتصفح القديمة"}
-        </button>
-        {showLegacySales && <>
-          <p className="my-2 text-muted-foreground">بيانات محلية قديمة بلا حساب مالك. لا تدخل في رصيد أي شخص سحابي.</p>
-          {!!legacySales.unreadable && <p role="alert">رصدنا {legacySales.unreadable} سجل قديم غير صالح أو مكرر. الأرصدة أدناه للخطط المقروءة فقط؛ النسخة الأصلية محفوظة.</p>}
-          {legacySales.error && <p role="alert">{legacySales.error}</p>}
-          {!legacySales.error && !legacySales.unreadable && !legacySales.records.length && <p>لا توجد خطط قديمة في هذا المتصفح.</p>}
-          <InstallmentDebtSummary records={legacySales.records} today={localCivilDate(new Date())} title="ذمم السجلات القديمة"
-            followPlan={id => <Link className="rasd-sales-control" to="/app/installments" search={{ plan: id, legacy: true }}>متابعة السجل القديم</Link>} />
-        </>}
-      </div>
       {dueSoon.length > 0 && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
           <div className="flex items-center gap-2 mb-2">

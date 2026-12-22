@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import {
-  readInstallmentStorage, LEGACY_INSTALLMENTS_KEY, WEB_INSTALLMENTS_UPDATED, writeInstallmentStorage,
+  installmentAccountKey, parseInstallmentStorage, WEB_INSTALLMENTS_UPDATED, writeInstallmentStorage,
 } from "@/lib/offline/web-installment-storage";
 import type { LocalInstallmentRecord } from "@/lib/offline/purchase-installment-records";
 
 const FAILED = "تعذر قراءة خطط الأقساط المحلية. لم تُستبدل البيانات.";
-function read(key: string | null) {
-  if (!key) return { key, records: [], error: "", unreadable: 0 };
+function read(key: string) {
   try {
-    return { key, ...readInstallmentStorage(localStorage.getItem(key), key === LEGACY_INSTALLMENTS_KEY), error: "" };
+    return { key, records: parseInstallmentStorage(localStorage.getItem(key)), error: "" };
   }
-  catch { return { key, records: [], error: FAILED, unreadable: 0 }; }
+  catch { return { key, records: [], error: FAILED }; }
 }
 
-export function useWebInstallments(key: string | null) {
+export function useWebInstallments(ownerId: string) {
+  const key = installmentAccountKey(ownerId);
   const [state, setState] = useState(() => read(key));
   useEffect(() => {
     const refresh = () => setState(read(key));
@@ -29,7 +29,6 @@ export function useWebInstallments(key: string | null) {
   return {
     ...(state.key === key ? state : read(key)),
     save: async (change: (records: readonly LocalInstallmentRecord[]) => LocalInstallmentRecord[]) => {
-      if (!key) throw new Error(FAILED);
       const commit = () => writeInstallmentStorage(localStorage, key, change);
       if (navigator.locks) await navigator.locks.request(key, commit);
       else commit();
