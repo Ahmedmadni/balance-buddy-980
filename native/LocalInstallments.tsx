@@ -11,6 +11,16 @@ type Props = { startCreate?: boolean; createOnly?: boolean; linkedCustomer?: Lin
   save: (change: (records: readonly LocalInstallmentRecord[]) => LocalInstallmentRecord[]) => Promise<void> };
 const statusText = { paid: "مسدد", overdue: "متأخر", due: "مستحق اليوم", upcoming: "قادم", cancelled: "ملغى", active: "نشط" };
 const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
+type PlanSummary = ReturnType<typeof summarizeInstallmentPlan>;
+
+function PreviewAmounts({ title, amounts }: { title: string; amounts: readonly (readonly [string, number, boolean?])[] }) {
+  return <section className="rasd-sales-preview-group">
+    <h4>{title}</h4>
+    <dl>{amounts.map(([label, value, highlight]) => <div key={label} className={highlight ? "rasd-sales-preview-total" : undefined}>
+      <dt>{label}</dt><dd><bdi>{sar(value)}</bdi> <span>ر.س</span></dd>
+    </div>)}</dl>
+  </section>;
+}
 function numeric(value: FormDataEntryValue | null, label: string, scale: number) {
   const s = String(value ?? "").trim().replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
     .replace(/[۰-۹]/g, c => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace("٫", ".");
@@ -151,10 +161,23 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
   const matching = rows.filter(x => normalize([x.merchant, x.summary.terms.customerId, x.summary.terms.saleId].join(" ")).includes(normalize(query)) &&
     (filter === "all" || x.plan.createdDate <= today && (filter === "due" && x.summary.dueMinor > 0 || filter === "overdue" && x.summary.overdueMinor > 0 || filter === x.summary.status)));
 
-  function schedule(s: ReturnType<typeof summarizeInstallmentPlan>) {
-    return <><p>أساس الحساب (السعر النقدي): {sar(s.terms.saleMinor)} · المقدمة: {sar(s.terms.downPaymentMinor)} · أصل المبلغ بعد المقدمة: {sar(s.principalMinor)} ر.س</p><p>الزيادة الثابتة: {sar(s.markupMinor)} · إجمالي الاتفاق: {sar(s.grossAgreementMinor)} · إجمالي جدول الأقساط: {sar(s.totalMinor)} ر.س</p>
+  function schedule(s: PlanSummary, isPreview = false) {
+    return <>{isPreview ? <>
+      <PreviewAmounts title="ملخص الاتفاق" amounts={[
+        ["السعر النقدي (أساس الحساب)", s.terms.saleMinor], ["المقدمة", s.terms.downPaymentMinor],
+        ["الأصل بعد المقدمة", s.principalMinor], ["الزيادة الثابتة", s.markupMinor],
+        ["إجمالي الاتفاق", s.grossAgreementMinor], ["إجمالي جدول الأقساط", s.totalMinor, true],
+      ]} />
+      <PreviewAmounts title="حالة السداد" amounts={[
+        ["المسدّد", s.paidMinor], ["المتبقي", s.balanceMinor, true],
+        ["المستحق", s.dueMinor], ["المتأخر", s.overdueMinor],
+      ]} />
+      <h4>جدول الأقساط</h4>
+    </> : <>
+      <p>أساس الحساب (السعر النقدي): {sar(s.terms.saleMinor)} · المقدمة: {sar(s.terms.downPaymentMinor)} · أصل المبلغ بعد المقدمة: {sar(s.principalMinor)} ر.س</p><p>الزيادة الثابتة: {sar(s.markupMinor)} · إجمالي الاتفاق: {sar(s.grossAgreementMinor)} · إجمالي جدول الأقساط: {sar(s.totalMinor)} ر.س</p>
       <p>المسدّد: {sar(s.paidMinor)} · المتبقي: {sar(s.balanceMinor)} · المستحق: {sar(s.dueMinor)} · المتأخر: {sar(s.overdueMinor)} ر.س</p>
-      <div style={{ overflowX: "auto" }}><table><thead><tr><th>الاستحقاق</th><th>القسط</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>
+    </>}
+      <div className="rasd-sales-schedule" role="region" aria-label="جدول الأقساط" tabIndex={0}><table><thead><tr><th>الاستحقاق</th><th>القسط</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>
         {s.schedule.map(row => <tr key={row.id}><td><time dateTime={row.dueDate}>{row.dueDate}</time></td>
           <td>{sar(row.amountMinor)}</td><td>{sar(row.paidMinor)}</td><td>{sar(row.balanceMinor)}</td><td>{row.paidMinor > 0 && row.balanceMinor > 0 && row.status !== "cancelled" ? "مسدد جزئيًا · " : ""}{statusText[row.status]}</td></tr>)}
       </tbody></table></div></>;
@@ -205,9 +228,11 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
       </ul></details>}
     </article>}</>}
     {allowCreate && <details id="rasd-sales-create" ref={createPanel} open={createOnly || undefined}><summary id={createOnly ? "local-installments-heading" : undefined}>إنشاء خطة أقساط</summary><TermsForm linkedCustomer={linkedCustomer} today={today} busy={busy} submit={e => previewTerms(e)} /></details>}
-    {preview && <article aria-label="معاينة قبل الحفظ"><h3>معاينة قبل الحفظ</h3>{schedule(summarizeInstallmentPlan(preview.record.plan, today))}
-      <button disabled={busy} onClick={savePreview}>اعتماد وحفظ</button>
-      <button disabled={busy} onClick={() => setPreview(undefined)}>رجوع دون حفظ</button>
+    {preview && <article className="rasd-sales-preview" aria-label="معاينة قبل الحفظ"><h3>معاينة قبل الحفظ</h3>{schedule(summarizeInstallmentPlan(preview.record.plan, today), true)}
+      <div className="rasd-sales-preview-actions">
+        <button disabled={busy} onClick={savePreview}>اعتماد وحفظ</button>
+        <button disabled={busy} onClick={() => setPreview(undefined)}>رجوع دون حفظ</button>
+      </div>
     </article>}
   </section>;
 }
