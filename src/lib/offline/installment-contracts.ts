@@ -1,6 +1,7 @@
 /** Pure local-sale installment contracts. Amounts are integer minor units; dates are calendar dates. */
 export type InstallmentTerms = {
   customerId: string;
+  customerContactId?: string;
   saleId: string;
   saleMinor: number;
   downPaymentMinor: number;
@@ -50,9 +51,20 @@ function date(value: unknown): string {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
     ? value : fail("Invalid installment calendar date");
 }
+export function isInstallmentContactId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+export function installmentCustomerKey(terms: Pick<InstallmentTerms, "customerId" | "customerContactId">): string {
+  return terms.customerContactId ? "contact:" + terms.customerContactId : "manual:" + terms.customerId;
+}
+
 function termsOf(value: unknown): InstallmentTerms {
   const t = asObject(value);
+  const contactId = t.customerContactId;
+  if (contactId !== undefined && !isInstallmentContactId(contactId)) return fail("Invalid installment contact");
   return {
+    ...(contactId === undefined ? {} : { customerContactId: contactId.toLowerCase() }),
     customerId: id(t.customerId), saleId: id(t.saleId), saleMinor: integer(t.saleMinor, 1),
     downPaymentMinor: integer(t.downPaymentMinor, 0), markupBps: integer(t.markupBps, 0),
     installmentCount: integer(t.installmentCount, 1, 600),
@@ -140,7 +152,7 @@ function observe(s: Replay, c: InstallmentCommand) {
     }
     case "edit":
       if (s.hasPayment) return fail("Terms cannot be edited after payment activity");
-      if (c.terms.customerId !== s.terms.customerId || c.terms.saleId !== s.terms.saleId) {
+      if (c.terms.customerId !== s.terms.customerId || c.terms.customerContactId !== s.terms.customerContactId || c.terms.saleId !== s.terms.saleId) {
         return fail("Customer and sale cannot be changed in place");
       }
       if (c.terms.firstDueDate < c.date) return fail("Revised schedule must not start before the edit date");

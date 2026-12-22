@@ -1,4 +1,4 @@
-import { summarizeInstallmentPlan } from "./installment-contracts";
+import { installmentCustomerKey, summarizeInstallmentPlan } from "./installment-contracts";
 import type { LocalInstallmentRecord } from "./purchase-installment-records";
 
 const amount = new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -13,7 +13,7 @@ export function formatInstallmentMinor(value: number | bigint) {
 
 /** This projection never writes ledger rows. The plans are already the receivables. */
 export function projectInstallmentDebts(records: readonly LocalInstallmentRecord[], today: string) {
-  const people = new Map<string, { customer: string; outstandingMinor: bigint; plans: typeof plans }>();
+  const people = new Map<string, { key: string; customer: string; outstandingMinor: bigint; plans: typeof plans }>();
   const plans = records.flatMap(({ plan }) => {
     if (plan.createdDate > today) return [];
     const summary = summarizeInstallmentPlan(plan, today);
@@ -23,16 +23,17 @@ export function projectInstallmentDebts(records: readonly LocalInstallmentRecord
       createdDate: plan.createdDate,
       saleId: summary.terms.saleId,
       customer: summary.terms.customerId,
+      customerKey: installmentCustomerKey(summary.terms),
       originalMinor: registration.totalMinor,
       balanceMinor: summary.balanceMinor,
       status: summary.status,
     }];
   }).sort((a,b) => b.createdDate.localeCompare(a.createdDate) || a.id.localeCompare(b.id));
   for (const plan of plans) {
-    let person = people.get(plan.customer);
+    let person = people.get(plan.customerKey);
     if (!person) {
-      person = { customer: plan.customer, outstandingMinor: 0n, plans: [] };
-      people.set(plan.customer, person);
+      person = { key: plan.customerKey, customer: plan.customer, outstandingMinor: 0n, plans: [] };
+      people.set(plan.customerKey, person);
     }
     person.plans.push(plan);
     person.outstandingMinor += BigInt(plan.balanceMinor);

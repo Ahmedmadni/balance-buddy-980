@@ -17,7 +17,7 @@ export function InstallmentDebtSummary({ records, today, title = "ذمم أقس�
       <div><h2>{title}</h2><p>أرصدة العملاء المتبقية من خطط المبيعات. تُعرض هنا دون إنشاء دين أو حركة محفظة مكررة.</p></div>
       <div className="rasd-sales-total"><small>إجمالي الذمم من الخطط</small><strong><bdi>{formatInstallmentMinor(totalMinor)}</bdi> ر.س</strong></div>
     </header>
-    {people.map(person => <article className="rasd-sales-person" key={person.customer}>
+    {people.map(person => <article className="rasd-sales-person" key={person.key}>
       <h3><bdi>{person.customer}</bdi><span><bdi>{formatInstallmentMinor(person.outstandingMinor)}</bdi> ر.س</span></h3>
       <ul>{person.plans.map(plan => <li key={plan.id}>
         <div><strong>تسجيل خطة · <bdi>{plan.saleId}</bdi></strong><small><time dateTime={plan.createdDate}>{plan.createdDate}</time> · {status[plan.status]}</small></div>

@@ -18,10 +18,12 @@ export function ContactPicker({
   value,
   onChange,
   disabled,
+  allowAdd = true,
 }: {
   value: { id: string | null; name: string };
   onChange: (v: { id: string | null; name: string; phone?: string | null }) => void;
   disabled?: boolean;
+  allowAdd?: boolean;
 }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -95,7 +97,8 @@ export function ContactPicker({
                 {contacts.map((c) => (
                   <CommandItem
                     key={c.id}
-                    value={c.name}
+                    value={c.id}
+                    keywords={[c.name, ...(c.phone ? [c.phone] : [])]}
                     onSelect={() => {
                       onChange({ id: c.id, name: c.name, phone: c.phone });
                       setOpen(false);
@@ -109,7 +112,7 @@ export function ContactPicker({
                   </CommandItem>
                 ))}
               </CommandGroup>
-              <div className="border-t p-1">
+              {allowAdd && <div className="border-t p-1">
                 <Button
                   type="button"
                   variant="ghost"
@@ -119,7 +122,7 @@ export function ContactPicker({
                 >
                   <Plus className="h-4 w-4" /> إضافة جهة اتصال جديدة
                 </Button>
-              </div>
+              </div>}
             </CommandList>
           </Command>
         </PopoverContent>

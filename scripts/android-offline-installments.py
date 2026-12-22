@@ -165,8 +165,15 @@ def verify_sale_snapshot(balance):
 def check_sales_debt_projection():
     e.open_vault("1,234.56")
     before = p.envelope()
-    tap("أقساط المبيعات")
-    tap("إنشاء خطة أقساط")
+    e.entries_tab()
+    tap("بيع بالتقسيط")
+    p.wait_text("أقساط المبيعات")
+    t.locate("مرجع البيع الفريد")
+    tap("العودة إلى الحركات المالية")
+    p.wait_text("الحركات المالية")
+    assert p.envelope() == before, "Returning from a new sale rewrote the vault"
+    tap("بيع بالتقسيط")
+    t.locate("مرجع البيع الفريد")
     enter_sale_field("مرجع البيع الفريد","OfflineSale9271")
     enter_sale_field("العميل",CUSTOMER)
     enter_sale_field("التاجر",MERCHANT)
@@ -187,7 +194,7 @@ def check_sales_debt_projection():
     verify_sale_snapshot("٨٬٠٠٠٫٠٠")
     assert p.envelope()==committed
     d.balance("1,234.56")
-    print("PASS: actual offline purchase plan registers in Debts, opens the same schedule, partial 500 changes 8500 to 8000, survives restart and wallet stays unchanged.")
+    print("PASS: actual offline purchase plan launches from movements, registers in Debts, opens the same schedule, partial 500 changes 8500 to 8000, survives restart and wallet stays unchanged.")
 
 def main(apk):
     assert os.environ.get("GITHUB_ACTIONS") == "true", "CI only"

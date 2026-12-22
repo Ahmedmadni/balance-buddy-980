@@ -5,9 +5,9 @@ import { localCivilDate } from "./report-periods";
 import { installmentAccountKey, LEGACY_INSTALLMENTS_KEY, parseInstallmentStorage, readInstallmentStorage, writeInstallmentStorage } from "./web-installment-storage";
 
 const today = "2027-01-01";
-function record(id: string, customerId = "عميل اختبار", createdDate = today) {
+function record(id: string, customerId = "عميل اختبار", createdDate = today, customerContactId?: string) {
   return { merchant: "تاجر اختبار", plan: createInstallmentPlan({
-    id, createdDate, saleId: id, customerId, saleMinor: 1_000_000, downPaymentMinor: 200_000, markupBps: 500,
+    id, createdDate, saleId: id, customerId, customerContactId, saleMinor: 1_000_000, downPaymentMinor: 200_000, markupBps: 500,
     installmentCount: 6, firstDueDate: createdDate, cadence: "monthly",
   }, "create-" + id) };
 }
@@ -63,4 +63,28 @@ test("legacy browser retains more than 100 plans and shows valid rows without re
   expect(() => writeInstallmentStorage({ getItem: () => corrupt, setItem: () => { written = true; } },
     LEGACY_INSTALLMENTS_KEY, (valid) => [...valid])).toThrow();
   expect(written).toBe(false);
+});
+
+
+test("explicitly selected contact identity survives storage/replay without merging homonyms or old names", () => {
+  const first = "00000000-0000-4000-8000-000000000001";
+  const second = "00000000-0000-4000-8000-000000000002";
+  const a = record("A", "الاسم نفسه", today, first);
+  const b = record("B", "الاسم نفسه", today, second);
+  const manual = record("C", "الاسم نفسه");
+  const linkedAgain = record("D", "اسم بعد تعديل جهة الاتصال", today, first);
+  const stored = parseInstallmentStorage(JSON.stringify([a,b,manual,linkedAgain]));
+  expect(stored.map(x => x.plan.terms.customerContactId)).toEqual([first,second,undefined,first]);
+  const projection = projectInstallmentDebts(stored, today);
+  expect(projection.people).toHaveLength(3);
+  expect(projection.people.find(x => x.key === "contact:" + first)?.outstandingMinor).toBe(1_700_000n);
+  expect(projection.people.find(x => x.key === "contact:" + second)?.outstandingMinor).toBe(850_000n);
+  expect(projection.people.find(x => x.key === "manual:الاسم نفسه")?.outstandingMinor).toBe(850_000n);
+  expect(projection.totalMinor).toBe(3_400_000n);
+  const edited = applyInstallmentCommand(a.plan, { id: "edit", kind: "edit", date: today,
+    terms: { ...a.plan.terms, saleMinor: 1_200_000 } });
+  expect(edited.commands[0]).toMatchObject({ kind: "edit", terms: { customerContactId: first } });
+  expect(() => applyInstallmentCommand(a.plan, { id: "switch", kind: "edit", date: today,
+    terms: { ...a.plan.terms, customerContactId: second } })).toThrow();
+  expect(() => record("invalid", "عميل", today, "not-an-explicit-contact-id")).toThrow();
 });

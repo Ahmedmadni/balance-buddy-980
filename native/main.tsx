@@ -49,11 +49,13 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر �
 function OfflineRasd() {
   const [stage, setStage] = useState<Stage>("loading");
   const [installmentFocus, setInstallmentFocus] = useState<string>();
+  const [saleFromEntry, setSaleFromEntry] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [sectionNavigation, setSectionNavigation] = useState(0);
   // Reset scroll only for deliberate section navigation. Setup, recovery,
   // lock and unlock must retain their existing WebView scroll behavior.
   function navigateSection(next: Tab) {
+    if (next !== "installment-sales") setSaleFromEntry(false);
     setTab(next);
     setSectionNavigation(revision => revision + 1);
   }
@@ -344,6 +346,7 @@ function OfflineRasd() {
     setVerify("");
     setRecoveryInput("");
     setStage("open");
+    setSaleFromEntry(false);
     setTab("home");
   }
   function setRecoveryChoice(source: VaultFileName) {
@@ -1033,8 +1036,8 @@ function OfflineRasd() {
           <section className="panel"><h2>آخر العمليات</h2>{ledger.entries.length===0?<p className="muted">لا توجد عمليات بعد. أضف محفظة أولًا، ثم سجّل الإيرادات والمصروفات.</p>:ledger.entries.slice(-6).reverse().map(e=><div className="item" key={e.id}><span>{e.kind==="income"?"إيراد":"مصروف"} — {ledger.wallets.find(w=>w.id===e.walletId)?.name}<small>{e.note||e.date}</small></span><b>{fmt(e.amountMinor)}</b></div>)}</section>
         </>}
         {tab === "installment-sales" && <section className="panel">
-          <button className="secondary full" disabled={busy} onClick={()=>navigateSection("home")}>العودة إلى الرئيسية</button>
-          <LocalInstallments today={today()} focusPlanId={installmentFocus}
+          <button className="secondary full" disabled={busy} onClick={()=>navigateSection(saleFromEntry ? "entries" : "home")}>{saleFromEntry ? "العودة إلى الحركات المالية" : "العودة إلى الرئيسية"}</button>
+          <LocalInstallments today={today()} focusPlanId={installmentFocus} startCreate={saleFromEntry}
           records={opened.current?.purchaseInstallments ?? []}
           save={change => action(async () => {
             const session = opened.current;
@@ -1077,7 +1080,15 @@ function OfflineRasd() {
             {deletingTransfer===t.id && <p>هل تريد حذف تحويل {fmt(t.amountMinor)}؟ سيُلغى أثره على الرصيدين معًا.</p>}
           </div>)}</>}
         </section>}
-        {tab === "entries" && <section className="panel"><h2><ArrowUpRight size={22}/> الحركات المالية</h2>
+        {tab === "entries" && <section className="panel">
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:"8px 12px",marginBottom:16}}>
+            <h2 style={{margin:0}}><ArrowUpRight size={22}/> الحركات المالية</h2>
+            {editingEntry === null && <button type="button" className="secondary" style={{fontSize:13,padding:"6px 10px"}}
+              disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null}
+              onClick={()=>{setInstallmentFocus(undefined);setSaleFromEntry(true);navigateSection("installment-sales");}}>
+              بيع بالتقسيط
+            </button>}
+          </div>
           <div ref={entryForm} style={{scrollMarginTop:100}}>
             {editingEntry !== null && <p role="status">تعديل حركة قائمة — لن تُنشأ حركة إضافية.</p>}
             <Field label="المحفظة"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>

@@ -66,41 +66,61 @@ echo "PASS: OS deep link resolves to Rasd; no test account or real provider invo
 
 
 
-# UiAutomator fails if SystemUI is in an ANR state; use a local/tmp output
-# instead of /sdcard where some emulator images deny access.
+# Android may paint the hosted button before WebView publishes its AX tree.
+# Keep polling fresh XML on the same launch while it hydrates. A cold retry is
+# useful on the confirmed connection-error screen, not on a label-free tree.
+has_rasd_label() {
+  python3 - "$EVIDENCE/portrait-ui.xml" "$APP" "$1" <<'PYAX'
+import sys
+import xml.etree.ElementTree as ET
+
+path, package, label = sys.argv[1:]
+try:
+    root = ET.parse(path).getroot()
+except (OSError, ET.ParseError):
+    sys.exit(1)
+sys.exit(not any(
+    node.get("package") == package and label in (node.get("text"), node.get("content-desc"))
+    for node in root.iter("node")
+))
+PYAX
+}
 login_detected=""
 login_mode=""
-for attempt in 1 2 3; do
-  sleep 12
-  adb exec-out screencap -p > "$EVIDENCE/portrait-$attempt.png" 2>/dev/null || true
-  # Remove stale XML before each dump; never pass on a previous attempt.
+attempt=0
+deadline=$((SECONDS + 135))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  attempt=$((attempt + 1))
+  # Never match stale XML, including on an unsuccessful UiAutomator command.
   adb shell rm -f /data/local/tmp/rasd-window.xml
-  timeout 30s adb shell uiautomator dump /data/local/tmp/rasd-window.xml > "$EVIDENCE/uiautomator-$attempt.log" 2>&1 || true
+  timeout 15s adb shell uiautomator dump /data/local/tmp/rasd-window.xml > "$EVIDENCE/uiautomator-$attempt.log" 2>&1 || true
   adb exec-out cat /data/local/tmp/rasd-window.xml > "$EVIDENCE/portrait-$attempt.xml" 2>/dev/null || true
+  adb exec-out screencap -p > "$EVIDENCE/portrait-$attempt.png" 2>/dev/null || true
   cp "$EVIDENCE/portrait-$attempt.xml" "$EVIDENCE/portrait-ui.xml"
-  if ! grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml" &&
-     grep -Fq 'فتح حساب رصد في المتصفح' "$EVIDENCE/portrait-ui.xml"; then
+  if has_rasd_label 'تعذر الاتصال برصد'; then
+    if has_rasd_label 'استرداد النسخة المشفرة'; then
+      login_detected=1
+      login_mode="offline-recovery"
+      break
+    fi
+    if [ "${last_cold_retry:--30}" -le "$((SECONDS - 30))" ]; then
+      echo "::warning::Hosted WebView connection failed on attempt $attempt; retrying cold launch."
+      last_cold_retry=$SECONDS
+      adb shell am force-stop "$APP"
+      adb shell am start -W -n "$APP/.MainActivity" > "$EVIDENCE/relaunch-$attempt.txt"
+    fi
+  elif has_rasd_label 'فتح حساب رصد في المتصفح'; then
     login_detected=1
     login_mode="hosted-login"
     break
   fi
-  if grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml" &&
-     grep -Fq 'استرداد النسخة المشفرة' "$EVIDENCE/portrait-ui.xml"; then
-    login_detected=1
-    login_mode="offline-recovery"
-    break
-  fi
-  if [ "$attempt" != 3 ] && grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml"; then
-    echo "::warning::Hosted WebView connection failed on attempt $attempt; retrying cold launch."
-    adb shell am force-stop "$APP"
-    adb shell am start -W -n "$APP/.MainActivity" > "$EVIDENCE/relaunch-$attempt.txt"
-  fi
+  sleep 3
 done
 if [ -z "$login_detected" ]; then
-  if grep -Fq 'تعذر الاتصال برصد' "$EVIDENCE/portrait-ui.xml"; then
-    echo "::error::Android hosted WebView could not reach Lovable after retries; offline recovery page displayed."
+  if grep -Flq 'تعذر الاتصال برصد' "$EVIDENCE"/portrait-*.xml; then
+    echo "::error::Android hosted login did not become accessible; a connection error was observed. Inspect screenshots and logs."
   else
-    echo "::error::Hosted Android-safe login screen not observed after retries; inspect screenshots and logs."
+    echo "::error::Hosted Android-safe login screen not observed after polling; inspect screenshots and logs."
   fi
   exit 1
 fi
