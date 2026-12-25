@@ -27,7 +27,7 @@ import { AppPatternGrid } from "./AppPatternGrid";
 import { LocalReports } from "./LocalReports";
 import { projectSavedInstallments } from "../src/lib/offline/installment-projection";
 import { localCivilDate, formatReportMinor } from "../src/lib/offline/report-periods";
-import { requireCurrentDecryption } from "../src/lib/offline/session-guard";
+import { captureSessionAuthorization, requireCurrentDecryption } from "../src/lib/offline/session-guard";
 import { BackgroundLockDeadline } from "../src/lib/offline/background-lock";
 import { exportEncryptedDocument, supportsDocumentExport, getBackupFolderStatus, chooseBackupFolder, clearBackupFolder, saveCommittedBackupToFolder, getPeriodicConsent, configurePeriodicConsent, type BackupFolderStatus, type PeriodicConsent } from "../src/lib/offline/document-export";
 import {
@@ -396,8 +396,7 @@ function OfflineRasd() {
       const verified = verifiedCandidate.current;
       if (!verified || recoveryDecision.trim() !== "اعتماد")
         throw new Error("افحص النسخة واكتب «اعتماد» لتأكيد استعادتها.");
-      const epoch=lockEpoch.current, revision=recoveryRevision.current;
-      const authorized=()=>lockEpoch.current===epoch && recoveryRevision.current===revision && verifiedCandidate.current===verified;
+      const authorized = captureSessionAuthorization(() => [lockEpoch.current, recoveryRevision.current, verifiedCandidate.current]);
       // Check identity and session before entering the serialized durable write.
       await revokeLocalShortcuts();
       await recoverDeviceVault(verified.source, verified.file, authorized);
@@ -417,9 +416,9 @@ function OfflineRasd() {
   }
 
   async function commit(next: LocalLedger, resetSharedForm = true, nextPurchasePlans?: LocalInstallmentRecord[]) {
-    const session=opened.current, snapshot=fileRef.current, epoch=lockEpoch.current;
+    const session=opened.current, snapshot=fileRef.current;
     if (!session || !snapshot) throw new Error("افتح الخزنة أولًا.");
-    const authorized=()=>lockEpoch.current===epoch && opened.current===session && fileRef.current===snapshot;
+    const authorized = captureSessionAuthorization(() => [lockEpoch.current, opened.current, fileRef.current]);
     const purchasePlans = nextPurchasePlans ?? session.purchaseInstallments;
     const result = await sealVault(snapshot, session.keyBytes, next, purchasePlans);
     await saveDeviceVault(result,authorized);
@@ -453,9 +452,10 @@ function OfflineRasd() {
   }
   function confirmCreation() {
     void action(async () => {
-      const created = pendingCreation.current, epoch = lockEpoch.current;
+      const created = pendingCreation.current;
       if (!created || !recoveryConfirmed) throw new Error("احفظ رمز الاسترداد أولًا.");
-      const authorized = () => lockEpoch.current === epoch && pendingCreation.current === created && !fileRef.current;
+      if (fileRef.current) throw new Error("الخزنة موجودة بالفعل. افتحها بدلًا من إنشاء خزنة جديدة.");
+      const authorized = captureSessionAuthorization(() => [lockEpoch.current, pendingCreation.current, fileRef.current]);
       await saveDeviceVault(created.file, authorized);
       const mayAdopt = authorized();
       pendingCreation.current = null;
@@ -555,11 +555,11 @@ function OfflineRasd() {
   }
   function recover() {
     void action(async () => {
-      const snapshot=fileRef.current, epoch=lockEpoch.current;
+      const snapshot=fileRef.current;
       if (!snapshot) throw new Error("الخزنة غير موجودة.");
       if (password.length < 12 || password !== verify)
         throw new Error("أدخل كلمة مرور جديدة من 12 حرفًا على الأقل وأكدها.");
-      const authorized=()=>lockEpoch.current===epoch && fileRef.current===snapshot;
+      const authorized = captureSessionAuthorization(() => [lockEpoch.current, fileRef.current]);
       const value = await unlockWithRecoveryCode(snapshot, recoveryInput.trim());
       let adopted=false;
       try {
@@ -579,18 +579,16 @@ function OfflineRasd() {
   }
   function changePassword() {
     void action(async () => {
-      const snapshot = fileRef.current, session = opened.current, epoch = lockEpoch.current;
+      const snapshot = fileRef.current, session = opened.current;
       if (!snapshot || !session) throw new Error("الخزنة مغلقة.");
+      const authorized = captureSessionAuthorization(() => [lockEpoch.current, opened.current, fileRef.current]);
       if (password !== verify) throw new Error("كلمتا المرور غير متطابقتين.");
       const authenticated = await unlockWithPassword(snapshot,currentMaster);
       try {
         const updated = await setNewPassword(snapshot, authenticated.keyBytes, password);
-        if (lockEpoch.current !== epoch || opened.current !== session || fileRef.current !== snapshot)
-          throw new Error("انتهت جلسة تغيير كلمة المرور.");
+        if (!authorized()) throw new Error("انتهت جلسة تغيير كلمة المرور.");
         await revokeLocalShortcuts();
-        if (lockEpoch.current !== epoch || opened.current !== session || fileRef.current !== snapshot)
-          throw new Error("انتهت جلسة تغيير كلمة المرور.");
-        const authorized=()=>lockEpoch.current===epoch && opened.current===session && fileRef.current===snapshot;
+        if (!authorized()) throw new Error("انتهت جلسة تغيير كلمة المرور.");
         await saveDeviceVault(updated,authorized);
         const mayAdopt=authorized();
         fileRef.current = updated; setFile(updated);

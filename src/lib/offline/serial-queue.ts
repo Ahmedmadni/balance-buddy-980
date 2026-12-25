@@ -21,7 +21,9 @@ export function enqueueAuthorized<T>(
   message: string,
 ): Promise<T> {
   return queue(() => {
-    if (!authorized()) throw new Error(message);
+    // Runtime fail-closed too: missing/non-function or non-boolean truthy
+    // values can arrive from JS or an incorrectly typed caller.
+    if (typeof authorized !== "function" || authorized() !== true) throw new Error(message);
     return operation();
   });
 }
