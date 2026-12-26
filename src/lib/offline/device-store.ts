@@ -3,9 +3,10 @@ import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { parseVaultFile, unlockWithPassword, type RasdVaultFile } from "./crypto";
 import { restoreVerifiedBackup, type RestoreRequest } from "./backup-restore";
+import { createDeviceVaultTransactions } from "./device-vault-transactions";
 import {
-  commitVaultFiles, inspectVaultFiles, promoteVaultCandidate,
-  type VaultFileName, type VaultFiles, type VaultInspection,
+  inspectVaultFiles,
+  type VaultFileName, type VaultFiles,
 } from "./vault-transaction";
 
 /**
@@ -43,40 +44,20 @@ const adapter: VaultFiles & { read(name: NativeSlot): Promise<string | null>; wr
   },
 };
 
-// Serialize complete multi-slot transactions, not merely individual calls.
-let tail: Promise<void> = Promise.resolve();
-function exclusive<T>(operation: () => Promise<T>): Promise<T> {
-  const result = tail.then(operation);
-  tail = result.then(() => undefined, () => undefined);
-  return result;
-}
-
-export async function inspectDeviceVault(): Promise<VaultInspection> {
-  return exclusive(() => inspectVaultFiles(adapter));
-}
+// One coordinator owns all native slot transactions and the same queue is
+// used for backup restoration / safety copy access. The test seam injects
+// only a file adapter; authentication and journal paths remain production code.
+const transactions = createDeviceVaultTransactions(adapter);
+const exclusive = transactions.exclusive;
+export const inspectDeviceVault = transactions.inspectDeviceVault;
+export const saveDeviceVault = transactions.saveDeviceVault;
+export const recoverDeviceVault = transactions.recoverDeviceVault;
 
 export async function loadDeviceVault(): Promise<RasdVaultFile | null> {
   const result = await inspectDeviceVault();
   if (result.kind === "empty") return null;
   if (result.kind === "ready") return result.file;
   throw new Error("توجد عملية حفظ غير مكتملة أو ملف غير سليم. راجع الاسترداد قبل إنشاء خزنة جديدة.");
-}
-
-export async function saveDeviceVault(file: RasdVaultFile, authorized: () => boolean = () => true): Promise<void> {
-  return exclusive(() => {
-    if (!authorized()) throw new Error("انتهت جلسة الحفظ.");
-    return commitVaultFiles(adapter, file);
-  });
-}
-
-/** Authenticated and explicitly confirmed restore of selected local snapshot. */
-export async function recoverDeviceVault(
-  source: VaultFileName, decryptedCandidate: RasdVaultFile, authorized: () => boolean = () => true,
-): Promise<void> {
-  return exclusive(() => {
-    if (!authorized()) throw new Error("انتهت جلسة الاسترداد.");
-    return promoteVaultCandidate(adapter, source, decryptedCandidate);
-  });
 }
 
 const safety = {
