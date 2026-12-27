@@ -1,3 +1,4 @@
+import { RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -134,7 +135,7 @@ function EventList({ events, loading, onDone, onDelete }: { events: UpcomingEven
               </span>
             </div>
             <div className="text-[11px] text-muted-foreground mt-0.5">
-              {EVENT_LABEL[e.event_type]} · {new Date(e.due_date).toLocaleString("ar")}
+              {EVENT_LABEL[e.event_type]} · {new Date(e.due_date).toLocaleString(RASD_ARABIC_DATE_LOCALE)}
               {e.description ? ` · ${e.description}` : ""}
             </div>
           </div>

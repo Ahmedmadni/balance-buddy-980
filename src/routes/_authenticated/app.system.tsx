@@ -1,3 +1,4 @@
+import { formatUiNumber, RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { auditGate } from "@/lib/system/audit-gate";
@@ -699,7 +700,7 @@ function SystemPage() {
               </div>
             </div>
             <div className="grid gap-2.5 sm:grid-cols-3">
-              <MetricCard icon={Gauge} label="ظهور يومي متوقع" value={revenue.dailyImpressions.toLocaleString("ar")} />
+              <MetricCard icon={Gauge} label="ظهور يومي متوقع" value={formatUiNumber(revenue.dailyImpressions)} />
               <MetricCard icon={Coins} label="إيراد يومي تقديري" value={formatMoney(revenue.estimatedDailyRevenue, "USD")} />
               <MetricCard icon={Coins} label="إيراد شهري تقديري" value={formatMoney(revenue.estimatedMonthlyRevenue, "USD")} />
             </div>
@@ -1465,7 +1466,7 @@ function SystemPage() {
                   label="آخر تحديث"
                   value={
                     remoteConfigQuery.data.lastUpdate
-                      ? new Date(remoteConfigQuery.data.lastUpdate).toLocaleString("ar")
+                      ? new Date(remoteConfigQuery.data.lastUpdate).toLocaleString(RASD_ARABIC_DATE_LOCALE)
                       : "—"
                   }
                 />
@@ -2070,7 +2071,7 @@ function SystemPage() {
               <MetricCard
                 icon={RefreshCw}
                 label="Date"
-                value={new Date(releaseCandidate.build.build_date).toLocaleString("ar")}
+                value={new Date(releaseCandidate.build.build_date).toLocaleString(RASD_ARABIC_DATE_LOCALE)}
               />
             </div>
           </div>

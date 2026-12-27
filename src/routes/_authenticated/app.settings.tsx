@@ -1,3 +1,4 @@
+import { formatUiDecimal } from "@/lib/number-format";
 import { AppLockSettings } from "@/components/AppLockSettings";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +45,6 @@ type LocalPrefs = {
   language: "ar" | "en";
   timezone: string;
   dateFormat: "dd/MM/yyyy" | "yyyy-MM-dd" | "MM/dd/yyyy";
-  numberFormat: "ar-SA" | "en-US" | "ar-EG";
 };
 const PREFS_KEY = "rasd.localPrefs.v1";
 const defaultPrefs: LocalPrefs = {
@@ -52,10 +52,12 @@ const defaultPrefs: LocalPrefs = {
   language: "ar",
   timezone: typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "Asia/Riyadh",
   dateFormat: "dd/MM/yyyy",
-  numberFormat: "ar-SA",
 };
 function loadPrefs(): LocalPrefs {
-  try { return { ...defaultPrefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") }; }
+  try {
+    const { appName, language, timezone, dateFormat } = { ...defaultPrefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+    return { appName, language, timezone, dateFormat };
+  }
   catch { return defaultPrefs; }
 }
 
@@ -190,14 +192,7 @@ function GeneralSection() {
             </Select>
           </Field>
           <Field label="تنسيق الأرقام">
-            <Select value={prefs.numberFormat} onValueChange={(v: any) => setPrefs(p => ({ ...p, numberFormat: v }))}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ar-SA">١٢٣٬٤٥٦٫٧٨</SelectItem>
-                <SelectItem value="en-US">123,456.78</SelectItem>
-                <SelectItem value="ar-EG">123٬456٫78</SelectItem>
-              </SelectContent>
-            </Select>
+            <p className="text-sm text-muted-foreground">الأرقام بالصيغة الإنجليزية: <bdi>{formatUiDecimal(123456.78)}</bdi></p>
           </Field>
         </div>
       </Section>
