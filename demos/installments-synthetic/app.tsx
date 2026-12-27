@@ -27,7 +27,7 @@ function Demo() {
   return <><nav aria-label="أقسام المعاينة"><button type="button" onClick={() => setTab("debts")}>الديون</button>
     <button type="button" onClick={() => { setPlanId(undefined); setTab("installments"); }}>الأقساط</button></nav>
     {tab === "debts" ? <><h1>الديون</h1>
-      <p>صورة تجريبية لدين اعتيادي في دفتر الحساب: عميل تجريبي مستقل · ٢٥٠٫٠٠ ر.س</p>
+      <p>صورة تجريبية لدين اعتيادي في دفتر الحساب: عميل تجريبي مستقل · 250.00 ر.س</p>
       <InstallmentDebtSummary today={today} records={records} followPlan={id =>
         <button onClick={() => { setPlanId(id); setTab("installments"); }}>متابعة في الأقساط</button>} />
     </> : <LocalInstallments today={today} focusPlanId={planId} records={records} save={async change => {
