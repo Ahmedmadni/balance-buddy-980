@@ -1,3 +1,4 @@
+import { latinDecimalInput } from "../src/lib/number-format";
 import "./installment-sales.css";
 import { formatInstallmentMinor as sar } from "../src/lib/offline/installment-debt-projection";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -22,8 +23,7 @@ function PreviewAmounts({ title, amounts }: { title: string; amounts: readonly (
   </section>;
 }
 function numeric(value: FormDataEntryValue | null, label: string, scale: number) {
-  const s = String(value ?? "").trim().replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
-    .replace(/[۰-۹]/g, c => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace("٫", ".");
+  const s = latinDecimalInput(String(value ?? "").trim());
   if (!(scale === 1 ? /^\d{1,10}$/ : /^\d{1,10}(\.\d{1,2})?$/).test(s)) throw new Error("تحقق من " + label);
   const [major, fraction = ""] = s.split(".");
   return Number(major) * scale + (scale === 1 ? 0 : Number(fraction.padEnd(2, "0")));
@@ -37,15 +37,21 @@ function readTerms(data: FormData, contactId?: string): InstallmentTerms {
     cadence: get("cadence") === "weekly" ? "weekly" : "monthly" };
 }
 
+function normalizeDecimalField(event: FormEvent<HTMLInputElement>) {
+  const field = event.currentTarget;
+  const value = latinDecimalInput(field.value);
+  if (value !== field.value) field.value = value;
+}
+
 function TermsForm({ submit, terms, merchant, today, busy, linkedCustomer }: { linkedCustomer?: LinkedCustomer; submit: (e: FormEvent<HTMLFormElement>) => void;
   terms?: InstallmentTerms; merchant?: string; today: string; busy: boolean }) {
   return <form onSubmit={submit}><fieldset disabled={busy}>
     <label>مرجع البيع الفريد <input name="sale" required maxLength={64} defaultValue={terms?.saleId} readOnly={!!terms} /></label>
     <label>العميل <input name="customer" required maxLength={80} defaultValue={terms?.customerId ?? linkedCustomer?.name} readOnly={!!linkedCustomer || !!terms?.customerContactId} /></label>
     <label>التاجر <input name="merchant" required maxLength={80} defaultValue={merchant} readOnly={!!terms} /></label>
-    <label>السعر النقدي (ر.س) <input name="salePrice" required inputMode="decimal" defaultValue={terms && terms.saleMinor / 100} /></label>
-    <label>الدفعة المقدمة (ر.س) <input name="down" required inputMode="decimal" defaultValue={terms ? terms.downPaymentMinor / 100 : 0} /></label>
-    <label>زيادة متفق عليها (%) <input name="markup" required inputMode="decimal" defaultValue={terms ? terms.markupBps / 100 : 0} /></label>
+    <label>السعر النقدي (ر.س) <input name="salePrice" required inputMode="decimal" onInput={normalizeDecimalField} defaultValue={terms && terms.saleMinor / 100} /></label>
+    <label>الدفعة المقدمة (ر.س) <input name="down" required inputMode="decimal" onInput={normalizeDecimalField} defaultValue={terms ? terms.downPaymentMinor / 100 : 0} /></label>
+    <label>زيادة متفق عليها (%) <input name="markup" required inputMode="decimal" onInput={normalizeDecimalField} defaultValue={terms ? terms.markupBps / 100 : 0} /></label>
     <label>عدد الأقساط <input name="n" type="number" min={1} max={60} required defaultValue={terms?.installmentCount ?? 6} /></label>
     <label>الدورية <select name="cadence" defaultValue={terms?.cadence ?? "monthly"}><option value="monthly">شهري</option><option value="weekly">أسبوعي</option></select></label>
     <label>أول استحقاق <input name="first" type="date" min={today} required defaultValue={terms?.firstDueDate ?? today} /></label>
@@ -105,7 +111,7 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
     try {
       const data = new FormData(e.currentTarget), terms = readTerms(data, old ? old.summary.terms.customerContactId : linkedCustomer?.id);
       if (linkedCustomer && !old) terms.customerId = linkedCustomer.name;
-      if (terms.installmentCount > 60) throw new Error("الحد الأقصى ٦٠ قسطًا.");
+      if (terms.installmentCount > 60) throw new Error("الحد الأقصى 60 قسطًا.");
       const merchant = old?.merchant ?? String(data.get("merchant") ?? "").trim(), commandId = crypto.randomUUID();
       if (!merchant) throw new Error("أدخل التاجر.");
       const plan = old
@@ -214,7 +220,7 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
       <h3>حسب التاجر</h3><ul>{groups("merchant").map(([k,v]) => <li key={k}>{v.name}: {sar(v.balance)} ر.س</li>)}</ul></details>
     {active && <article className="rasd-sales-detail" key={active.plan.id} ref={selectedPanel} tabIndex={-1}><h3>{active.summary.terms.saleId} · {active.merchant}</h3>{schedule(active.summary)}
       {allowMutations && active.summary.status === "active" && active.plan.createdDate <= today && <>
-        <form onSubmit={postPayment}><label>الدفعة (ر.س) <input required value={amount} inputMode="decimal" onChange={e => setAmount(e.target.value)} /></label>
+        <form onSubmit={postPayment}><label>الدفعة (ر.س) <input required value={amount} inputMode="decimal" onChange={e => setAmount(latinDecimalInput(e.target.value))} /></label>
           <button disabled={busy} type="submit">تسجيل الدفعة</button></form>
         <button disabled={busy || active.plan.commands.some(x => x.kind === "payment")} onClick={() => { edit(!editing); setPreview(undefined); }}>تعديل قبل الدفعات</button>
         <button disabled={busy || active.plan.commands.some(x => x.kind === "payment")} onClick={() => setCancelPending(!cancelPending)}>إلغاء الخطة</button>

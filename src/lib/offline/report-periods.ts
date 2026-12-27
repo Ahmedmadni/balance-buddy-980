@@ -1,3 +1,4 @@
+import { formatUiMinor } from "../number-format";
 import type { LocalEntry, LocalCategory } from "./ledger";
 
 export type ReportPeriod = "weekly" | "monthly" | "annual";
@@ -97,9 +98,7 @@ export function inclusiveReportEnd(range: DateRange): string {
 /** Exact decimal formatting even near the safe integer limit. */
 export function formatReportMinor(amount: number): string {
   if (!Number.isSafeInteger(amount)) throw new Error("مبلغ التقرير غير صالح.");
-  const n = BigInt(amount), absolute = n < 0n ? -n : n;
-  return (n < 0n ? "-" : "") + (absolute / 100n).toLocaleString("en-US")
-    + "." + (absolute % 100n).toString().padStart(2, "0") + " ر.س";
+  return formatUiMinor(amount) + " ر.س";
 }
 
 export type CategoryReportRow = {

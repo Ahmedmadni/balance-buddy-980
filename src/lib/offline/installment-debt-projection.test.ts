@@ -37,7 +37,7 @@ test("fully settled and cancelled remain registration history; original terms su
 test("ignore future registrations until their local civil date; exact bigint and names are not fuzzy-joined", () => {
   expect(projectInstallmentDebts([record("A", "أحمد"), record("B", "احمد"), record("C", "احمد", "2027-01-02")], today).people).toHaveLength(2);
   expect(localCivilDate(new Date(2027, 0, 1, 23, 55))).toBe(today);
-  expect(formatInstallmentMinor(900719925474099301n)).toBe("٩٬٠٠٧٬١٩٩٬٢٥٤٬٧٤٠٬٩٩٣٫٠١");
+  expect(formatInstallmentMinor(900719925474099301n)).toBe("9,007,199,254,740,993.01");
 });
 test("web writes never read or copy pre-account legacy records or another account; malformed storage fails closed", () => {
   const store = new Map([[LEGACY_INSTALLMENTS_KEY,JSON.stringify([record("legacy")])]]);

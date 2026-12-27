@@ -1,3 +1,4 @@
+import { latinDigits } from "../number-format";
 import { validateInstallmentTerms } from "./installment-terms";
 
 /**
@@ -162,8 +163,7 @@ export const walletBalanceMinor = (w: LocalWallet, entries: LocalEntry[]) =>
   w.openingMinor + entries.filter(e => e.walletId === w.id)
     .reduce((sum, e) => sum + (e.kind === "income" ? e.amountMinor : -e.amountMinor), 0);
 export function parseSAR(input: string): number {
-  const normalized = input.trim().replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
-    .replace(/[۰-۹]/g, c => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)));
+  const normalized = latinDigits(input.trim());
   if (!/^(?:\d{1,10})(?:\.\d{1,2})?$/.test(normalized))
     throw new Error("أدخل مبلغًا صحيحًا بالريال، وبحد أقصى منزلتين عشريتين.");
   const [riyals, halalas = ""] = normalized.split(".");

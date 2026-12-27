@@ -1,3 +1,4 @@
+import { RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 import { useMemo, useState } from "react";
 import { Bell, Check, Trash2, Archive, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,7 @@ function NotificationList({
               </span>
             </div>
             <div className="text-[11px] text-muted-foreground mt-0.5">
-              {new Date(n.createdAt).toLocaleString("ar")}
+              {new Date(n.createdAt).toLocaleString(RASD_ARABIC_DATE_LOCALE)}
               {n.body ? ` · ${n.body}` : ""}
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { formatUiDecimal, RASD_ARABIC_DATE_LOCALE } from "./number-format";
 export const CURRENCIES = [
   { code: "SAR", name: "ريال سعودي", symbol: "ر.س" },
   { code: "AED", name: "درهم إماراتي", symbol: "د.إ" },
@@ -16,17 +17,14 @@ export const CURRENCIES = [
 export function formatMoney(amount: number | string, currency = "SAR") {
   const n = typeof amount === "string" ? parseFloat(amount) : amount;
   const c = CURRENCIES.find((x) => x.code === currency);
-  const formatted = new Intl.NumberFormat("ar", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n || 0);
+  const formatted = formatUiDecimal(n || 0);
   return `${formatted} ${c?.symbol ?? currency}`;
 }
 
 export function formatDate(d: string | Date | null | undefined) {
   if (!d) return "—";
   const date = typeof d === "string" ? new Date(d) : d;
-  return new Intl.DateTimeFormat("ar", { year: "numeric", month: "long", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(RASD_ARABIC_DATE_LOCALE, { year: "numeric", month: "long", day: "numeric" }).format(date);
 }
 
 export function todayISO() {

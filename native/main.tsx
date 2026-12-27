@@ -1,3 +1,4 @@
+import { formatUiDecimal, latinDecimalInput, latinDigits, RASD_SAUDI_DATE_LOCALE } from "../src/lib/number-format";
 import { InstallmentDebtSummary } from "./InstallmentDebtSummary";
 import { LocalInstallments } from "./LocalInstallments";
 import type { LocalInstallmentRecord } from "../src/lib/offline/purchase-installment-records";
@@ -41,9 +42,7 @@ type Stage = "loading" | "setup" | "locked" | "open" | "show-recovery" | "recove
 type Tab = "home" | "wallets" | "entries" | "debts" | "backup" | "reports" | "installment-sales";
 const today = () => localCivilDate(new Date());
 const stamp = () => new Date().toISOString();
-const fmt = (halalas: number) => Number.isSafeInteger(halalas) ? formatReportMinor(halalas) : (halalas / 100).toLocaleString("en-US", {
-  minimumFractionDigits: 2, maximumFractionDigits: 2,
-}) + " ر.س";
+const fmt = (halalas: number) => Number.isSafeInteger(halalas) ? formatReportMinor(halalas) : formatUiDecimal(halalas / 100) + " ر.س";
 const errorText = (e: unknown) => e instanceof Error ? e.message : "تعذّر تنفيذ العملية على الجهاز.";
 
 function OfflineRasd() {
@@ -1046,7 +1045,7 @@ function OfflineRasd() {
         {tab === "reports" && <LocalReports entries={ledger.entries} categories={ledger.categories ?? []} onBack={()=>{clearDebtForm();navigateSection("home")}}/>}
         {tab === "wallets" && <section className="panel"><h2><Wallet size={22}/> المحافظ</h2>
           <Field label="اسم المحفظة"><input value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></Field>
-          <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
+          <Field label="رصيد افتتاحي بالريال (اختياري)"><input inputMode="decimal" value={amount} onChange={e=>setAmount(latinDecimalInput(e.target.value))}/></Field>
           <button className="primary full" disabled={busy} onClick={addWallet}><Plus size={18}/> إضافة محفظة</button>
           {ledger.wallets.map(w=><div className="item" key={w.id}><span>{w.name}</span><b>{fmt(balances.walletMinor.get(w.id) ?? 0)}</b></div>)}
           {ledger.wallets.length >= 2 && <details ref={transferDetails}>
@@ -1055,7 +1054,7 @@ function OfflineRasd() {
             <p>تسجيل محلي فقط، لا ينفذ تحويلًا بنكيًا ولا يدخل في الإيرادات والمصروفات. قد يصبح الرصيد سالبًا.</p>
             <Field label="من محفظة"><select disabled={busy} value={transferFrom} onChange={e=>{setTransferFrom(e.target.value);if(e.target.value===transferTo)setTransferTo("");}}><option value="">اختر المصدر</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
             <Field label="إلى محفظة"><select disabled={busy} value={transferTo} onChange={e=>setTransferTo(e.target.value)}><option value="">اختر الوجهة</option>{ledger.wallets.filter(w=>w.id!==transferFrom).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-            <Field label="مبلغ التحويل بالريال"><input disabled={busy} inputMode="decimal" value={transferAmount} onChange={e=>setTransferAmount(e.target.value)}/></Field>
+            <Field label="مبلغ التحويل بالريال"><input disabled={busy} inputMode="decimal" value={transferAmount} onChange={e=>setTransferAmount(latinDecimalInput(e.target.value))}/></Field>
             <Field label="تاريخ التحويل"><input disabled={busy} type="date" value={transferDate} onChange={e=>setTransferDate(e.target.value)}/></Field>
             <Field label="بيان التحويل"><input disabled={busy} maxLength={400} value={transferNote} onChange={e=>setTransferNote(e.target.value)}/></Field>
             <button className="primary full" disabled={busy||!transferFrom||!transferTo||transferFrom===transferTo||!transferAmount.trim()} onClick={addTransfer}>{editingTransfer ? "حفظ تعديل التحويل" : "حفظ التحويل محليًا"}</button>
@@ -1092,7 +1091,7 @@ function OfflineRasd() {
             <Field label="المحفظة"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={wallet} onChange={e=>setWallet(e.target.value)}><option value="">اختر محفظة</option>{ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
             <Field label="النوع"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={kind} onChange={e=>{setKind(e.target.value as "income"|"expense");setEntryCategory("");}}><option value="expense">مصروف</option><option value="income">إيراد</option></select></Field>
             {!!ledger.categories?.some(c=>c.kind===kind) && <Field label="التصنيف (اختياري)"><select disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={entryCategory} onChange={e=>setEntryCategory(e.target.value)}><option value="">غير مصنف</option>{ledger.categories.filter(c=>c.kind===kind).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
-            <Field label="المبلغ بالريال"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></Field>
+            <Field label="المبلغ بالريال"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} inputMode="decimal" value={amount} onChange={e=>setAmount(latinDecimalInput(e.target.value))}/></Field>
             <Field label="التاريخ"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
             <Field label="البيان"><input disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null} value={note} maxLength={400} onChange={e=>setNote(e.target.value)}/></Field>
             <button className="primary full" disabled={busy||!!editingCategory||!!deletingCategory||deletingEntry!==null||!wallet||!amount.trim()} onClick={addEntry}><Save size={18}/> {editingEntry!==null?"حفظ تعديل الحركة":"حفظ الحركة محليًا"}</button>
@@ -1133,7 +1132,7 @@ function OfflineRasd() {
           {planDebt ? <div ref={debtForm} style={{scrollMarginTop:100}} role="region" aria-label="إدارة خطة الأقساط">
             <h3>خطة الأقساط — {planDebt.person}</h3>
             <p className="muted">الأقساط جدول استحقاق فقط. لا تُنشئ حركة نقدية. يُوزع صافي التسويات الحالية على الأقدم أولًا.</p>
-            <Field label="عدد الأقساط الشهرية (1–600)"><input disabled={busy||planRemoveConfirm} inputMode="numeric" maxLength={3} value={planCount} onChange={e=>setPlanCount(e.target.value)}/></Field>
+            <Field label="عدد الأقساط الشهرية (1–600)"><input disabled={busy||planRemoveConfirm} inputMode="numeric" maxLength={3} value={planCount} onChange={e=>setPlanCount(latinDigits(e.target.value))}/></Field>
             <Field label="تاريخ أول قسط"><input disabled={busy||planRemoveConfirm} type="date" value={planFirstDue} onChange={e=>setPlanFirstDue(e.target.value)}/></Field>
             <button className="primary full" disabled={busy||planRemoveConfirm||!planCount||!planFirstDue} onClick={saveInstallmentPlan}><Save size={18}/> {savedPlan?"حفظ تعديل خطة الأقساط":"حفظ خطة الأقساط"}</button>
             {savedPlan && <>
@@ -1155,7 +1154,7 @@ function OfflineRasd() {
                 {settlingDebt!==null?ledger.wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>):<><option value="owed_to_me">مستحق لي</option><option value="i_owe">مستحق عليّ</option></>}
               </select>
             </Field>
-            <Field label={settlingDebt!==null?"مبلغ السداد بالريال":"المبلغ الأصلي بالريال"}><input disabled={busy||deletingDebt!==null||reversingSettlement!==null} value={settlingDebt!==null?settlementAmount:reversingPayment?formatReportMinor(reversingPayment.amountMinor).replace(/,/g,"").replace(" ر.س",""):amount} inputMode="decimal" onChange={e=>settlingDebt!==null?setSettlementAmount(e.target.value):setAmount(e.target.value)}/></Field>
+            <Field label={settlingDebt!==null?"مبلغ السداد بالريال":"المبلغ الأصلي بالريال"}><input disabled={busy||deletingDebt!==null||reversingSettlement!==null} value={settlingDebt!==null?settlementAmount:reversingPayment?formatReportMinor(reversingPayment.amountMinor).replace(/,/g,"").replace(" ر.س",""):amount} inputMode="decimal" onChange={e=>settlingDebt!==null?setSettlementAmount(latinDecimalInput(e.target.value)):setAmount(latinDecimalInput(e.target.value))}/></Field>
             <Field label={settlingDebt!==null?"تاريخ السداد":"الاستحقاق (اختياري)"}><input disabled={busy||deletingDebt!==null||reversingSettlement!==null} type="date" value={settlingDebt!==null?settlementDate:dueDate} onChange={e=>settlingDebt!==null?setSettlementDate(e.target.value):setDueDate(e.target.value)}/></Field>
             <Field label={reversingSettlement!==null?"سبب عكس التسوية":settlingDebt!==null?"ملاحظة التسوية":"ملاحظات"}><input disabled={busy||deletingDebt!==null} value={settlingDebt!==null||reversingSettlement!==null?settlementNote:note} maxLength={400} onChange={e=>settlingDebt!==null||reversingSettlement!==null?setSettlementNote(e.target.value):setNote(e.target.value)}/></Field>
             <button className={reversingSettlement!==null?"danger full":"primary full"} disabled={busy||deletingDebt!==null||(reversingSettlement!==null?!reversingPayment||!settlementNote.trim():settlingDebt!==null?!settlementWallet||!settlementAmount.trim():!name.trim()||!amount.trim())}
@@ -1248,7 +1247,7 @@ function OfflineRasd() {
               <p role="status">{periodicConsent?.enabled
                 ? periodicConsent.schedulerActive ? "النسخ الدوري مفعّل والجدولة مسجلة في Android." : "الموافقة محفوظة لكن الجدولة غير نشطة؛ أعد تفعيلها."
                 : periodicConsent ? "النسخ الدوري متوقف." : "جار التحقق من حالة الجدولة…"}</p>
-              {periodicConsent?.lastVerifiedAt != null && <p className="muted">آخر نسخة دورية مؤكدة: {new Date(periodicConsent.lastVerifiedAt).toLocaleString("ar-SA")}</p>}
+              {periodicConsent?.lastVerifiedAt != null && <p className="muted">آخر نسخة دورية مؤكدة: {new Date(periodicConsent.lastVerifiedAt).toLocaleString(RASD_SAUDI_DATE_LOCALE)}</p>}
               {periodicConsent?.lastAttemptAt != null && (periodicConsent.lastVerifiedAt == null || periodicConsent.lastAttemptAt > periodicConsent.lastVerifiedAt) &&
                 <p className="muted" role="status">توجد محاولة أحدث لم يُؤكد اكتمالها بعد؛ سيعيد Android المحاولة وفق سياسة التأخير.</p>}
               <Field label="تواتر النسخ"><select disabled={busy} value={periodicInterval} onChange={e=>setPeriodicInterval(e.target.value as "daily"|"weekly")}>

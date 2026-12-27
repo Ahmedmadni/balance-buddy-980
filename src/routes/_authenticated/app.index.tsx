@@ -1,3 +1,4 @@
+import { RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -153,7 +154,7 @@ function Dashboard() {
     const date = new Date(); date.setDate(date.getDate() - i);
     const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const sum = (d.expenses as any[]).filter((e) => e.spent_at === iso).reduce((s, e) => s + Number(e.amount), 0);
-    daily.push({ day: date.toLocaleDateString("ar", { day: "numeric", month: "short" }), value: sum });
+    daily.push({ day: date.toLocaleDateString(RASD_ARABIC_DATE_LOCALE, { day: "numeric", month: "short" }), value: sum });
   }
   for (const e of d.expenses as any[]) {
     const cat = e.categories;
