@@ -1,3 +1,4 @@
+import { RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -127,7 +128,7 @@ export function BetaFeedbackDashboard() {
                       <span className="text-warning">{"★".repeat(e.rating)}</span>
                     )}
                     <span className="text-[10px] text-muted-foreground">
-                      {new Date(e.createdAt).toLocaleString("ar")}
+                      {new Date(e.createdAt).toLocaleString(RASD_ARABIC_DATE_LOCALE)}
                     </span>
                   </div>
                   {e.message && <div className="text-muted-foreground mt-0.5">{e.message}</div>}

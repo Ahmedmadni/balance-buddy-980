@@ -1,3 +1,4 @@
+import { RASD_SAUDI_DATE_LOCALE } from "@/lib/number-format";
 /**
  * Historical v1 archive inspector. No destructive SQL actions and no new
  * plaintext financial backups: new backups/restores must use v2 above.
@@ -94,7 +95,7 @@ export function BackupRestoreSection() {
       {inspection && (
         <div className="space-y-1 rounded-xl border p-3 text-xs" role="status">
           <p className="font-semibold">فحص أرشيف: {SCOPE_LABEL[inspection.scope]}</p>
-          <p>تاريخ النسخة: {new Date(inspection.exportedAt).toLocaleString("ar-SA")}</p>
+          <p>تاريخ النسخة: {new Date(inspection.exportedAt).toLocaleString(RASD_SAUDI_DATE_LOCALE)}</p>
           <p>الجداول: {inspection.tables} — السجلات: {inspection.records}</p>
           {inspection.warnings.length > 0 && (
             <p className="text-destructive">

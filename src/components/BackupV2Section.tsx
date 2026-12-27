@@ -1,3 +1,4 @@
+import { formatUiNumber, RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 // Backup v2 — server-side export/restore via Supabase RPCs.
 // No direct table writes; the DB functions handle everything transactionally.
 
@@ -630,7 +631,7 @@ export function BackupV2Section() {
               {pendingBackup?.exported_at && (
                 <>
                   <br />
-                  تاريخ النسخة: {new Date(pendingBackup.exported_at).toLocaleString("ar")}
+                  تاريخ النسخة: {new Date(pendingBackup.exported_at).toLocaleString(RASD_ARABIC_DATE_LOCALE)}
                 </>
               )}
             </AlertDescription>
@@ -639,7 +640,7 @@ export function BackupV2Section() {
           {pendingBackup && (
             <div className="rounded-xl border p-3 text-xs space-y-1">
               <p className="font-semibold">
-                محتوى الملف: {countBackupV2Rows(pendingBackup).toLocaleString("ar-SA")} سجل في {Object.keys(pendingBackup.data).length} مجموعة بيانات
+                محتوى الملف: {formatUiNumber(countBackupV2Rows(pendingBackup))} سجل في {Object.keys(pendingBackup.data).length} مجموعة بيانات
               </p>
               <p className="text-muted-foreground">
                 محافظ: {pendingBackup.data.wallets.length}، ديون: {pendingBackup.data.person_ledger.length}، مصروفات: {pendingBackup.data.expenses.length}، استثمارات: {pendingBackup.data.investments.length}.
