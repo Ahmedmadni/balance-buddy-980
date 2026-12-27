@@ -33,7 +33,7 @@ def save(label, operation):
 SALE = "OfflineSale9271"
 CUSTOMER = "OfflineSaleCustomer9271"
 MERCHANT = "OfflineSaleMerchant9271"
-REGISTERED = "٨٬٥٠٠٫٠٠"
+REGISTERED = "8,500.00"
 
 def enter_sale_field(label, value, previous=""):
     # WebView's form may intersect the sticky app header or tab bar.
@@ -184,14 +184,14 @@ def check_sales_debt_projection():
     assert p.envelope()==before,"Preview wrote a purchase plan prior to approval"
     created = save("اعتماد وحفظ","create actual sales installment plan")
     assert SALE not in created and CUSTOMER not in created
-    verify_sale_snapshot("٨٬٥٠٠٫٠٠")
+    verify_sale_snapshot("8,500.00")
     assert p.envelope()==created,"Reading debt projection rewrote the vault"
     enter_sale_field("الدفعة (ر.س)","500")
     committed = save("تسجيل الدفعة","collect actual sales installment partial")
-    verify_sale_snapshot("٨٬٠٠٠٫٠٠")
+    verify_sale_snapshot("8,000.00")
     assert p.envelope()==committed
     e.open_vault("1,234.56")
-    verify_sale_snapshot("٨٬٠٠٠٫٠٠")
+    verify_sale_snapshot("8,000.00")
     assert p.envelope()==committed
     d.balance("1,234.56")
     print("PASS: actual offline purchase plan launches from movements, registers in Debts, opens the same schedule, partial 500 changes 8500 to 8000, survives restart and wallet stays unchanged.")
