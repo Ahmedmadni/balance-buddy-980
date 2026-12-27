@@ -1,3 +1,4 @@
+import { RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bell, ArrowLeft, CalendarClock } from "lucide-react";
@@ -50,7 +51,7 @@ export function UpcomingEventsWidget() {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-[11px] tabular-nums text-muted-foreground">
-                  {new Date(e.due_date).toLocaleDateString("ar")}
+                  {new Date(e.due_date).toLocaleDateString(RASD_ARABIC_DATE_LOCALE)}
                 </span>
                 <span className={cn("rounded-md border px-1.5 py-0.5 text-[10px] font-medium", PRIORITY_TONE[e.priority])}>
                   {e.priority === "critical" ? "حرج" : e.priority === "high" ? "عاجل" : e.priority === "low" ? "هادئ" : "عادي"}
