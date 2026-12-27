@@ -1,15 +1,8 @@
+import { formatUiMinor } from "../number-format";
 import { installmentCustomerKey, summarizeInstallmentPlan } from "./installment-contracts";
 import type { LocalInstallmentRecord } from "./purchase-installment-records";
 
-const amount = new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const cents = new Intl.NumberFormat("ar-SA", { minimumIntegerDigits: 2, useGrouping: false });
-
-export function formatInstallmentMinor(value: number | bigint) {
-  const minor = BigInt(value);
-  return amount.formatToParts(minor / 100n)
-    .map(part => part.type === "fraction" ? cents.format(minor % 100n) : part.value)
-    .join("");
-}
+export const formatInstallmentMinor = formatUiMinor;
 
 /** This projection never writes ledger rows. The plans are already the receivables. */
 export function projectInstallmentDebts(records: readonly LocalInstallmentRecord[], today: string) {
