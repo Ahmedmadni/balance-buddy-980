@@ -1,3 +1,4 @@
+import { RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 import { Link } from "@tanstack/react-router";
 import { Wallet } from "lucide-react";
 import type { ReactNode } from "react";
@@ -42,7 +43,7 @@ export function LegalPageShell({
         <h1 className="text-2xl font-bold">{title}</h1>
         {generatedAt && (
           <p className="mt-1 text-xs text-muted-foreground">
-            آخر توليد: {new Date(generatedAt).toLocaleDateString("ar")}
+            آخر توليد: {new Date(generatedAt).toLocaleDateString(RASD_ARABIC_DATE_LOCALE)}
           </p>
         )}
         <div className="mt-6 space-y-6">{children}</div>
