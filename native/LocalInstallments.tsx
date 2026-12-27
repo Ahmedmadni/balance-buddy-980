@@ -183,7 +183,6 @@ export function LocalInstallments({ records, today, focusPlanId, allowCreate = t
       <p>أساس الحساب (السعر النقدي): {sar(s.terms.saleMinor)} · المقدمة: {sar(s.terms.downPaymentMinor)} · أصل المبلغ بعد المقدمة: {sar(s.principalMinor)} ر.س</p><p>الزيادة الثابتة: {sar(s.markupMinor)} · إجمالي الاتفاق: {sar(s.grossAgreementMinor)} · إجمالي جدول الأقساط: {sar(s.totalMinor)} ر.س</p>
       <p>المسدّد: {sar(s.paidMinor)} · المتبقي: {sar(s.balanceMinor)} · المستحق: {sar(s.dueMinor)} · المتأخر: {sar(s.overdueMinor)} ر.س</p>
     </>}
-      <p className="rasd-sales-schedule-hint">حرّك الجدول أفقيًا لعرض باقي الأعمدة.</p>
       <div className="rasd-sales-schedule" role="region" aria-label="جدول الأقساط" tabIndex={0}><table><thead><tr><th>الاستحقاق</th><th>القسط</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>
         {s.schedule.map(row => <tr key={row.id}><td><time dateTime={row.dueDate}>{row.dueDate}</time></td>
           <td>{sar(row.amountMinor)}</td><td>{sar(row.paidMinor)}</td><td>{sar(row.balanceMinor)}</td><td>{row.paidMinor > 0 && row.balanceMinor > 0 && row.status !== "cancelled" ? "مسدد جزئيًا · " : ""}{statusText[row.status]}</td></tr>)}
