@@ -1,3 +1,4 @@
+import { RASD_ARABIC_DATE_LOCALE } from "@/lib/number-format";
 // Export utilities: PDF via print-window (native Arabic), XLSX via SheetJS
 import * as XLSX from "xlsx";
 import { formatMoney, formatDate } from "@/lib/format";
@@ -100,7 +101,7 @@ function renderStatementHTML(rows: StatementRow[], meta: ExportMeta) {
     <thead><tr><th>التاريخ</th><th>البيان</th><th>التصنيف</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
     <tbody>${rowsHtml || `<tr><td colspan="6" style="text-align:center; padding:24px; color:#94a3b8">لا توجد حركات</td></tr>`}</tbody>
   </table>
-  <div class="footer">صُدر من تطبيق رصد · ${new Date().toLocaleString("ar")}</div>
+  <div class="footer">صُدر من تطبيق رصد · ${new Date().toLocaleString(RASD_ARABIC_DATE_LOCALE)}</div>
 </body></html>`;
 }
 
