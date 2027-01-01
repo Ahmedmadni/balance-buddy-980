@@ -52,12 +52,38 @@ export async function classifyRecurringOccurrencesFromLedger<T extends Recurring
 export async function prepareDueRecurringPosting(
   ledger: LocalLedger, terms: RecurringTerms, dueDate: string, asOf: string, createdAt: string,
 ) {
+  const current = projectDueRecurringOccurrence(ledger, terms, dueDate, asOf);
+  if (!current) throw new Error("لم يعد هذا التاريخ استحقاقًا دوريًا صالحًا.");
+  return prepareRecurringPosting(ledger, current, createdAt);
+}
+
+function projectDueRecurringOccurrence(
+  ledger: LocalLedger, terms: RecurringTerms, dueDate: string, asOf: string,
+) {
   const due = installmentCivilDate(dueDate);
   const today = installmentCivilDate(asOf);
   if (due.getTime() > today.getTime()) throw new Error("لم يحن موعد الاستحقاق الدوري.");
   const rows = projectRecurringEntries(ledger, terms, dueDate, dueDate);
-  if (rows.length !== 1) throw new Error("لم يعد هذا التاريخ استحقاقًا دوريًا صالحًا.");
-  return prepareRecurringPosting(ledger, rows[0], createdAt);
+  return rows.length === 1 ? rows[0] : undefined;
+}
+
+export type ReviewedRecurringOccurrence = RecurringOccurrence & { note: string; categoryId?: string };
+
+/** At the UI confirmation boundary, require the latest projected occurrence to
+ * still match what the owner reviewed. An edit never silently changes the
+ * amount, wallet, direction, category or description that will be posted.
+ * Invoke inside the vault's normal write lock using its latest ledger/terms. */
+export function prepareReviewedRecurringPosting(
+  ledger: LocalLedger, terms: RecurringTerms, review: ReviewedRecurringOccurrence,
+  asOf: string, createdAt: string,
+) {
+  const reviewed = { ...review };
+  const current = projectDueRecurringOccurrence(ledger, terms, reviewed.date, asOf);
+  if (!current || current.templateId !== reviewed.templateId || current.walletId !== reviewed.walletId ||
+      current.kind !== reviewed.kind || current.amountMinor !== reviewed.amountMinor ||
+      current.note !== reviewed.note || current.categoryId !== reviewed.categoryId)
+    throw new Error("تغيّر الاستحقاق الدوري. راجع بياناته ثم أعد التأكيد.");
+  return prepareRecurringPosting(ledger, current, createdAt);
 }
 
 /** Pure snapshot preparation. Caller must serialize and commit against the latest vault revision. */
