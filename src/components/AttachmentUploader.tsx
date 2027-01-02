@@ -102,8 +102,8 @@ export function AttachmentUploader({ entityType, entityId, compact }: Props) {
               {!compact && a.size_bytes != null && (
                 <span className="text-[10px] text-muted-foreground tabular-nums">{(a.size_bytes / 1024).toFixed(0)} KB</span>
               )}
-              <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => download(a)}><Download className="h-3.5 w-3.5" /></Button>
-              <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => del.mutate(a)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>
+              <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={`تنزيل المرفق ${a.file_name}`} onClick={() => download(a)}><Download className="h-3.5 w-3.5" /></Button>
+              <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={`حذف المرفق ${a.file_name}`} onClick={() => del.mutate(a)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>
             </li>
           ))}
         </ul>
